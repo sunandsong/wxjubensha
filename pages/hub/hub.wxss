@@ -326,3 +326,41 @@ page { background: #2b2436; }
   width: 56rpx; height: 56rpx; line-height: 56rpx; text-align: center;
   font-size: 32rpx; color: #b3a6cc;
 }
+
+/* 意见反馈入口：左下角小胶囊 */
+.fb-btn {
+  position: absolute; left: 24rpx; bottom: calc(env(safe-area-inset-bottom) + 160rpx); z-index: 2;
+  padding: 12rpx;   /* 扩大点击区 */
+}
+.fb-btn:active { opacity: 0.6; }   /* 不用 scale：transform 被动画占着 */
+.fb-ico { display: block; width: 112rpx; height: 112rpx; filter: drop-shadow(0 4rpx 10rpx rgba(255,190,60,0.4));
+  animation: fbFloat 2.4s ease-in-out infinite; }
+/* 外层管晃（每 4 秒晃一下），内层图片管浮，两个 transform 不打架 */
+.fb-btn { animation: fbWiggle 4s ease-in-out infinite; transform-origin: 50% 80%; }
+@keyframes fbFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8rpx); } }
+@keyframes fbWiggle {
+  0%, 80%, 100% { transform: rotate(0); }
+  84% { transform: rotate(-12deg); }
+  88% { transform: rotate(10deg); }
+  92% { transform: rotate(-6deg); }
+  96% { transform: rotate(3deg); }
+}
+
+/* 意见反馈弹窗（复用 about-* 的遮罩/卡片） */
+.fb-opts { display: flex; flex-direction: column; gap: 14rpx; }
+.fb-opt {
+  padding: 20rpx 28rpx; border-radius: 16rpx; font-size: 28rpx; color: #cfc4e6;
+  border: 2rpx solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05);
+}
+.fb-opt.on { color: #fff; border-color: #c44dff; background: rgba(196,77,255,0.25); }
+.fb-text {
+  box-sizing: border-box; width: 100%; height: 180rpx; margin-top: 28rpx; padding: 18rpx;
+  border-radius: 14rpx; font-size: 26rpx; color: #fff; background: rgba(0,0,0,0.25);
+}
+.fb-ph { color: rgba(207,196,230,0.4); }
+.fb-off { opacity: 0.4; }
+
+/* 反馈提交成功 */
+.fb-ok { text-align: center; }
+.fb-ok-ico { display: block; width: 140rpx; height: 140rpx; margin: 0 auto 16rpx; animation: fbPop 0.45s ease-out; }
+@keyframes fbPop { 0% { transform: scale(0.3); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }

@@ -48,6 +48,9 @@ Page({
     fabX: 0, fabY: 0,            // 悬浮钮位置（可拖动，本地记忆）
     showQuickJoin: false, quickCode: '', joinSpec: false,   // joinSpec：快速进房勾了「只旁观」
     showAbout: false,            // 关于我们弹窗
+    showFb: false, fbType: '', fbText: '', fbSending: false, showFbOk: false,   // 意见反馈弹窗 / 提交成功
+    fbOkText: '谢谢你愿意花时间告诉我们！\n每一条反馈我们都会认真看，\n努力把《群本玩》做得更好玩 💛',
+    fbTypes: ['🐞 遇到 Bug', '🚧 进行不下去', '🎨 界面太丑', '🤔 不会玩', '😤 单纯想发泄'],
     ver: VER,
     aboutText: ABOUT_TEXT,
     manShift: '', bgShift: '',   // 陀螺仪视差位移(裸眼3D)
@@ -183,6 +186,28 @@ Page({
   // ── 关于我们 ──
   showAbout() { this.setData({ showAbout: true }); },
   hideAbout() { this.setData({ showAbout: false }); },
+
+  // ── 意见反馈：存埋点流水（track 的值截断 100 字，所以输入框也限 100） ──
+  showFb() { this.setData({ showFb: true, fbType: '', fbText: '' }); },
+  hideFb() { this.setData({ showFb: false }); },
+  pickFb(e) { this.setData({ fbType: e.currentTarget.dataset.t }); },
+  onFbText(e) { this.setData({ fbText: e.detail.value }); },
+  // 不用 app.track：那是 fire-and-forget，存没存上都不知道。这里等服务器回 ok 才算成功
+  async sendFb() {
+    const { fbType, fbText, fbSending } = this.data;
+    if (fbSending) return;
+    if (!fbType) return wx.showToast({ title: '先选一个类型', icon: 'none' });
+    this.setData({ fbSending: true });
+    try {
+      const r = await app.callGame({ action: 'track', name: 'feedback', data: { type: fbType, text: fbText.trim(), ver: VER } });
+      if (!(r.result && r.result.ok)) throw new Error('not ok');
+      this.setData({ showFb: false, showFbOk: true });
+    } catch (e) {
+      wx.showToast({ title: '网络开小差了，再点一次试试', icon: 'none' });   // 弹窗和内容都留着
+    }
+    this.setData({ fbSending: false });
+  },
+  hideFbOk() { this.setData({ showFbOk: false }); },
   copyMail() {
     wx.setClipboardData({ data: MAIL, success: () => wx.showToast({ title: '邮箱已复制', icon: 'none' }) });
   },

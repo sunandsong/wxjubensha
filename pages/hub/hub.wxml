@@ -47,6 +47,9 @@
     </view>
   </view>
 
+  <!-- 意见反馈入口：底部空白区左侧（右侧默认是悬浮圆钮） -->
+  <view class="fb-btn" bindtap="showFb"><image class="fb-ico" src="/assets/feedback.png" mode="aspectFit" /></view>
+
   <view class="copyright">泉都发科技有限公司{{ver ? ' · v' + ver : ''}}</view>
 
   <!-- 悬浮圆钮：回房间 / 快速进房（可拖动，位置记忆） -->
@@ -104,6 +107,30 @@
     </view>
   </view>
 
+
+  <!-- 意见反馈：选类型 + 可选一句话，走 track('feedback') 存进 jbsEvents，不另建集合 -->
+  <view class="about-mask" wx:if="{{showFb}}" bindtap="hideFb" catchtouchmove="noop">
+    <view class="about-card" catchtap="noop">
+      <view class="about-title">意见反馈</view>
+      <view class="fb-opts">
+        <view class="fb-opt {{fbType === item ? 'on' : ''}}" wx:for="{{fbTypes}}" wx:key="*this" data-t="{{item}}" bindtap="pickFb">{{item}}</view>
+      </view>
+      <textarea class="fb-text" placeholder="想说点什么？（选填，100 字内）" placeholder-class="fb-ph"
+        maxlength="100" value="{{fbText}}" bindinput="onFbText" />
+      <view class="about-foot {{fbType && !fbSending ? '' : 'fb-off'}}" bindtap="sendFb">{{fbSending ? '提交中…' : '提交'}}</view>
+      <view class="about-close" bindtap="hideFb">✕</view>
+    </view>
+  </view>
+
+  <!-- 反馈提交成功 -->
+  <view class="about-mask" wx:if="{{showFbOk}}" bindtap="hideFbOk" catchtouchmove="noop">
+    <view class="about-card fb-ok" catchtap="noop">
+      <image class="fb-ok-ico" src="/assets/feedback.png" mode="aspectFit" />
+      <view class="about-title">提交成功</view>
+      <view class="about-text">{{fbOkText}}</view>
+      <view class="about-foot" bindtap="hideFbOk">好的</view>
+    </view>
+  </view>
 
   <!-- 关于我们：公司介绍 + 联系邮箱（点一下复制），和《登天闯关》里那页一致 -->
   <view class="about-mask" wx:if="{{showAbout}}" bindtap="hideAbout" catchtouchmove="noop">

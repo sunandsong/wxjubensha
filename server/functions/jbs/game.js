@@ -200,6 +200,17 @@ exports.handle = async (event, realOpenid) => {
     if (action === 'track') {
       const name = String(event.name || '').slice(0, 40);
       if (!name) return { ok: false, msg: '缺少事件名' };
+      // 反馈防轰炸：同一真实 openid 60 秒一条、每天 5 条。用 realOpenid，test- 身份换着传也绕不过。
+      // 只用等值查询（day 字段），不靠范围查询
+      const extra = {};
+      if (name === 'feedback') {
+        const now = Date.now();
+        const day = new Date(now + 8 * 3600e3).toISOString().slice(0, 10);   // 北京日期
+        const today = await events.where({ openid: realOpenid, name, day }).limit(5).get().then((r) => r.data).catch(() => []);
+        if (today.length >= 5) return { ok: false, limited: true, msg: '今天反馈够多啦，明天再来吧' };
+        if (today.some((r) => now - (r.t || 0) < 60e3)) return { ok: false, limited: true, msg: '刚提交过，歇一分钟再发' };
+        Object.assign(extra, { day, t: now });
+      }
       const data = {};
       const src = (event.data && typeof event.data === 'object') ? event.data : {};
       Object.keys(src).slice(0, 10).forEach((k) => {
@@ -207,7 +218,8 @@ exports.handle = async (event, realOpenid) => {
         if (v === null || v === undefined || typeof v === 'object') return;
         data[String(k).slice(0, 30)] = typeof v === 'number' ? v : String(v).slice(0, 100);
       });
-      await events.add({ data: { openid: OPENID, name, data, ts: db.serverDate() } }).catch(() => {});
+      // 反馈的 openid 记真实身份，限频才查得到
+      await events.add({ data: { openid: name === 'feedback' ? realOpenid : OPENID, name, data, ts: db.serverDate(), ...extra } }).catch(() => {});
       return { ok: true };
     }
 

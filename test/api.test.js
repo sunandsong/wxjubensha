@@ -84,7 +84,21 @@ async function standalone() {
     assert.ok(String(v).length <= 100, '超长值要截断');
   });
 
-  console.log('  ✅ 无房接口：whoami / getScripts / uploadSign / getRoom / track');
+  // 反馈防轰炸：60 秒一条；换 test- 身份也绕不过（按真实 openid 算）；每天 5 条
+  const fb = { action: 'track', name: 'feedback', data: { type: 'bug' } };
+  ok(await call(fb, 'u9'), '第一条反馈');
+  const r2 = await call({ ...fb, uid: 'test-x' }, 'u9');
+  assert.ok(!r2.ok && r2.limited, '60 秒内第二条应被挡（换 test 身份也不行）');
+  const fbRows = () => Object.values(db._store.jbsEvents).filter((r) => r.name === 'feedback' && r.openid === 'u9');
+  fbRows().forEach((r) => { r.t -= 61e3; });            // 拨回一分钟
+  ok(await call(fb, 'u9'), '过了一分钟能再发');
+  for (let i = 0; i < 3; i++) { fbRows().forEach((r) => { r.t -= 61e3; }); ok(await call(fb, 'u9'), `第 ${i + 3} 条`); }
+  fbRows().forEach((r) => { r.t -= 61e3; });
+  const r6 = await call(fb, 'u9');
+  assert.ok(!r6.ok && r6.limited && /明天/.test(r6.msg), '一天第 6 条应被挡');
+  ok(await call(fb, 'u8'), '别人不受影响');
+
+  console.log('  ✅ 无房接口：whoami / getScripts / uploadSign / getRoom / track（含反馈限频）');
 }
 
 // ── 2. 管理员三件套：ADMIN_KEY 把门 ──

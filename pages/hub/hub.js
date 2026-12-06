@@ -200,7 +200,9 @@ Page({
     this.setData({ fbSending: true });
     try {
       const r = await app.callGame({ action: 'track', name: 'feedback', data: { type: fbType, text: fbText.trim(), ver: VER } });
-      if (!(r.result && r.result.ok)) throw new Error('not ok');
+      const res = r.result || {};
+      if (res.limited) { this.setData({ fbSending: false }); return wx.showToast({ title: res.msg, icon: 'none' }); }
+      if (!res.ok) throw new Error('not ok');
       this.setData({ showFb: false, showFbOk: true });
     } catch (e) {
       wx.showToast({ title: '网络开小差了，再点一次试试', icon: 'none' });   // 弹窗和内容都留着

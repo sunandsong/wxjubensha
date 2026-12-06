@@ -187,6 +187,10 @@ async function normalSpyGame() {
   ok(await game.handle({ action: 'spyReveal', roomId: c.roomId }, H), '公布结果');
   const r = room(db);
   assert.ok(r.players.find((p) => p.openid === victim).out, '最高票应出局');
+  const bl = r.lastVote.ballots;
+  assert.strictEqual(bl.length, P.length, '每个投票的人都该有一条「谁投了谁」');
+  assert.ok(bl.every((b) => b.from && b.to), '票的两头都该有昵称');
+  assert.deepStrictEqual(r.votes, {}, '公布后本轮票应清空');
   assert.ok(!r.players.some((p) => p.bot), '正常局不该出现机器人');
   console.log('  ✅ 卧底正常局：全员发词、投票、公布、出局都正常');
 }
@@ -450,8 +454,14 @@ async function lateJoinBecomesPlayer() {
   assert.strictEqual(j.spectator, true, '开局后进来的应自动旁观');
   assert.strictEqual(await game.handle({ action: 'spyVote', roomId: c.roomId, target: P[0] }, 'late').then((x) => x.ok), false, '旁观者不该能投票');
 
+  const g1 = room(db).gameId;
+  assert.ok(g1, '开局应带本局编号 gameId');
   ok(await game.handle({ action: 'reset', roomId: c.roomId }, H), '再来一局');
   const after = room(db).players.find((p) => p.openid === 'late');
+  for (const id of [...P, 'late']) ok(await game.handle({ action: 'ready', roomId: c.roomId }, id), `${id} 准备`);
+  await new Promise((r) => setTimeout(r, 2));
+  ok(await game.handle({ action: 'start', roomId: c.roomId }, H), '第二局开始');
+  assert.notStrictEqual(room(db).gameId, g1, '❌ 再来一局 gameId 没变，端上会留着上一局的词');
   assert.strictEqual(after.spectator, false, '❌ 迟到的人下一局应转为玩家');
   console.log('  ✅ 旁观者：开局后进来自动旁观，下一局转玩家');
 }

@@ -459,7 +459,7 @@ exports.handle = async (event, realOpenid) => {
         await secrets.doc(event.roomId).set({ data: { words, spies, civilWord, spyWord, createdAt: db.serverDate() } });
         const players = room.players.map((p) => ({ ...p, out: false }));
         await rooms.doc(event.roomId).update({
-          data: { players, status: 'playing', round: 1, votes: _.set({}), voting: false, lastVote: _.remove() },
+          data: { players, status: 'playing', round: 1, gameId: Date.now(), votes: _.set({}), voting: false, lastVote: _.remove() },
         });
         return { ok: true };
       }
@@ -483,7 +483,7 @@ exports.handle = async (event, realOpenid) => {
         });
         const players = (room.players || []).map((p) => ({ ...p, out: false }));
         await rooms.doc(event.roomId).update({
-          data: { players, status: 'night', round: 1, nightVer: 1, announce: _.remove(), reveal: _.remove() },
+          data: { players, status: 'night', round: 1, gameId: Date.now(), nightVer: 1, announce: _.remove(), reveal: _.remove() },
         });
         return { ok: true };
       }
@@ -657,7 +657,7 @@ exports.handle = async (event, realOpenid) => {
       let data;
       if (wolvesAlive === 0) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'good') };
       else if (wolvesAlive * 2 >= alive.length) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'wolf') };
-      else data = { players, status: 'day', announce, dayBallots: {} };
+      else data = { players, status: 'day', announce, dayBallots: _.set({}) };
       data.publicLog = _.push(announce);   // 公开记录：每轮只记全场都该知道的（倒牌/放逐），玩家在房间里随时翻
       data.nightVer = _.inc(1);
       await rooms.where({ _id: roomId, status: 'night', round: room.round }).update({ data });
@@ -894,7 +894,7 @@ exports.handle = async (event, realOpenid) => {
       if (wolvesAlive === 0) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'good') };
       else if (wolvesAlive * 2 >= alive.length) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'wolf') };
       else {
-        data = { players, status: 'night', round: room.round + 1, announce, dayBallots: {} };
+        data = { players, status: 'night', round: room.round + 1, announce, dayBallots: _.set({}) };
         await secrets.doc(event.roomId).update({ data: { night: _.set({ wolfVotes: {} }) } });  // 重置夜晚
       }
       data.nightVer = _.inc(1);
@@ -952,7 +952,7 @@ exports.handle = async (event, realOpenid) => {
       if (wolvesAlive === 0) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'good') };
       else if (wolvesAlive * 2 >= alive.length) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'wolf') };
       else {
-        data = { players, status: 'night', round: room.round + 1, announce, dayBallots: {} };
+        data = { players, status: 'night', round: room.round + 1, announce, dayBallots: _.set({}) };
         await secrets.doc(event.roomId).update({ data: { night: _.set({ wolfVotes: {} }) } });
       }
       data.nightVer = _.inc(1);
@@ -1045,6 +1045,8 @@ exports.handle = async (event, realOpenid) => {
         tie: !!tie,
         outNick: outP ? outP.nick : '',
         wasSpy: outP ? spies.includes(outId) : false,
+        // 谁投了谁：公布后全场可见（投票过程中不公开，免得跟票）
+        ballots: voters.map((p) => ({ from: p.nick, to: ((room.players || []).find((q) => q.openid === votes[p.openid]) || {}).nick || '' })),
       };
       let data;
       if (aliveSpies === 0) {

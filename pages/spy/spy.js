@@ -26,7 +26,7 @@ Page({
     iAmSpectator: false, spectators: [],   // 旁观者（不发词、不投票）
     godView: null,      // 旁观者上帝视角 {civilWord, spyWord, list:[{nick, word, isSpy}]}
     // 逐轮投票态
-    myOut: false, myVote: '', votedCount: 0, aliveCount: 0, lastVoteText: '',
+    myOut: false, myVote: '', votedCount: 0, aliveCount: 0, lastVoteText: '', lastBallots: [],
     voting: false,        // 房主已开启本轮投票
     showVote: false,      // 投票弹框
     voteTargets: [],      // 弹框里可投的人（存活且不是自己）
@@ -220,7 +220,7 @@ Page({
     // 房主主持词：描述顺序每轮随机（round 或存活人数变了才重洗，轮内保持稳定）
     let hostScript = '';
     if (room.hostOpenid === this.data.openid && room.status === 'playing') {
-      const orderKey = (room.round || 1) + ':' + alivePs.length;
+      const orderKey = (room.gameId || '') + ':' + (room.round || 1) + ':' + alivePs.length;
       if (!this._speakOrder || this._orderKey !== orderKey) {
         const arr = alivePs.map((p) => p.nick);
         for (let i = arr.length - 1; i > 0; i--) {
@@ -254,6 +254,7 @@ Page({
       votedCount: alivePs.filter((p) => p.voted).length,
       aliveCount: alivePs.length,
       lastVoteText,
+      lastBallots: (lv && lv.ballots) || [],
       voting: !!room.voting,
       voteTargets: alivePs
         .filter((p) => p.openid !== this.data.openid)
@@ -262,7 +263,11 @@ Page({
     // 本轮投票已结算 → 自动收起投票弹框
     if (!room.voting && this.data.showVote) this.setData({ showVote: false });
     // 回到等待中（再来一局）→ 清掉上一局的词，否则下一局不会去取新词
-    if (room.status === 'waiting' && (this.data.word || this.data.godView)) this.setData({ word: '', wdSize: 80, peeking: false, godView: null });
+    // 换了一局（gameId 变了）→ 丢掉上一局的词。不能只靠「看到等待中」：轮询有间隔，
+    // 房主「再来一局」后马上开局，端上可能根本没看到 waiting，旧词就一直留着
+    const newGame = room.gameId !== this._gameId;
+    this._gameId = room.gameId;
+    if ((room.status === 'waiting' || newGame) && (this.data.word || this.data.godView)) this.setData({ word: '', wdSize: 80, peeking: false, godView: null });
     if (iAmSpectator || room.hostOpenid === this.data.openid) {
       // 旁观者和主持人：拉上帝视角（一局内词不变，拉一次即可）
       if (room.status !== 'waiting' && !this.data.godView) this._fetchGod();

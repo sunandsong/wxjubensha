@@ -180,6 +180,8 @@
 
 /* ══ 逐轮投票 ══ */
 .vote-ann { font-size: 27rpx; font-weight: 600; color: #ffb347; line-height: 1.6; }
+.ballot { font-size: 24rpx; font-weight: 400; color: #c9bfdc; margin-top: 6rpx; }
+.rev-ballots { margin-top: 20rpx; }
 .act-tip { margin-top: 14rpx; font-size: 24rpx; color: #ffd7e3; }
 .player.out .avatar { opacity: 0.35; filter: grayscale(1); }
 .player.out .pname { color: #6f6786; text-decoration: line-through; }

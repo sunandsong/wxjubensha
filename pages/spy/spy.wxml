@@ -159,7 +159,9 @@
       <view class="muted wc-tip" wx:if="{{!iAmSpectator && !isHost}}">描述它，但别说出这个词；卧底可能就是你自己</view>
 
       <!-- 上一轮结果公告 -->
-      <view class="card vote-ann" wx:if="{{lastVoteText}}">{{lastVoteText}}</view>
+      <view class="card vote-ann" wx:if="{{lastVoteText}}">{{lastVoteText}}
+        <view class="ballot" wx:for="{{lastBallots}}" wx:key="index">{{item.from}} → {{item.to}}</view>
+      </view>
 
       <!-- 玩家：标出房主、出局、投票进度 -->
       <view class="card">
@@ -207,6 +209,9 @@
         <view class="rev-row"><text class="muted">平民词</text><text class="rev-v">{{reveal.civilWord}}</text></view>
         <view class="rev-row"><text class="muted">卧底词</text><text class="rev-v warn">{{reveal.spyWord}}</text></view>
         <view class="rev-row"><text class="muted">卧底是</text><text class="rev-v warn">{{spyNicks}}</text></view>
+        <view class="vote-ann rev-ballots" wx:if="{{lastVoteText}}">{{lastVoteText}}
+          <view class="ballot" wx:for="{{lastBallots}}" wx:key="index">{{item.from}} → {{item.to}}</view>
+        </view>
         <view class="rev-me" wx:if="{{!iAmSpectator && !isHost}}">{{iAmSpy ? '你就是卧底 🎭' : '你是平民 🙂'}}</view>
       </view>
       <button wx:if="{{isHost}}" class="btn start-btn" bindtap="playAgain">再来一局</button>

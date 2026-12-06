@@ -272,7 +272,11 @@ Page({
     });
     if (room.status !== 'day' && this.data.showVote) this.setData({ showVote: false });
     // 回到等待（再来一局）：清掉上一局身份
-    if (room.status === 'waiting' && (this.data.role || this.data.god)) {
+    // 换了一局（gameId 变了）也要清：轮询可能错过 waiting，旧身份就会留到下一局（同卧底）
+    const newGame = room.gameId !== this._gameId;
+    this._gameId = room.gameId;
+    if (newGame) this._nightVer = -1;   // 新一局第一夜一定要拉一次夜晚视角
+    if ((room.status === 'waiting' || newGame) && (this.data.role || this.data.god)) {
       this.setData({ role: '', roleName: '', matesText: '', night: null, reveal: null, peeking: false, pickPoison: false, god: null, godRoles: {}, seerLog: [] });
       this._godKey = '';
     }

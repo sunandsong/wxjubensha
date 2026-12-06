@@ -140,6 +140,12 @@ async function jbsRoom() {
   const got = ok(await call({ action: 'getRoom', roomId: c.roomId }, H), 'getRoom');
   assert.strictEqual(got.room.players.length, 4, 'getRoom 应看到 4 人');
 
+  // 改名后再 join = 同步昵称（没开局才改）
+  ok(await call({ action: 'join', roomCode: c.roomCode, nick: 'a改名' }, 'a'), 'a 改名');
+  const renamed = ok(await call({ action: 'getRoom', roomId: c.roomId }, H), 'getRoom');
+  assert.strictEqual(renamed.room.players.find((p) => p.openid === 'a').nick, 'a改名', '等待中改名应同步到房间');
+  assert.strictEqual(renamed.room.players.length, 4, '改名不能多出一个人');
+
   ok(await call({ action: 'setSpectator', roomId: c.roomId, spectator: true }, 'c'), 'c 转旁观');
   ok(await call({ action: 'setSpectator', roomId: c.roomId, spectator: false }, 'c'), 'c 回桌');
 
@@ -188,7 +194,7 @@ async function spyRoom() {
   const { game, db } = loadGame();
   const call = caller(game);
   const H = 'host';
-  const P = ['p1', 'p2', 'p3'];
+  const P = ['p1', 'p2', 'p3', 'p4'];   // 主持人不参与，4 个玩家才够开局
 
   const c = ok(await call({ action: 'create', gameType: 'spy', nick: '房主' }, H), '建房');
   for (const id of P) ok(await call({ action: 'join', roomCode: c.roomCode, nick: id }, id), `${id} 进房`);
@@ -204,14 +210,16 @@ async function spyRoom() {
   const god = ok(await call({ action: 'spyGod', roomId: c.roomId }, 'sp'), 'spyGod');
   assert.ok(god.list.length >= 4 && god.spyWord && god.civilWord, 'spyGod 应回全员词表');
   assert.strictEqual(god.list.filter((x) => x.isSpy).length, 1, '本局应正好 1 个卧底');
+  const hostGod = ok(await call({ action: 'spyGod', roomId: c.roomId }, H), '主持人看上帝视角');
+  assert.strictEqual(hostGod.list.length, 4, '词表只含 4 个玩家，不含主持人');
   const peek = await call({ action: 'spyGod', roomId: c.roomId }, 'p1');
   assert.ok(!peek.ok, '❌ 玩家能看上帝视角');
 
   ok(await call({ action: 'spyVoteOpen', roomId: c.roomId }, H), '开启投票');
   const early = await call({ action: 'spyReveal', roomId: c.roomId }, H);
   assert.ok(!early.ok, '没投满就公布应被拒');
-  // 房主在卧底局里也是玩家，一样要投
-  for (const id of [H, ...P]) {
+  assert.ok(!(await call({ action: 'spyVote', roomId: c.roomId, target: 'p1' }, H)).ok, '❌ 主持人不该能投票');
+  for (const id of P) {
     const t = id === 'p2' ? 'p1' : 'p2';   // 不能投自己
     ok(await call({ action: 'spyVote', roomId: c.roomId, target: t }, id), `${id} 投票`);
   }

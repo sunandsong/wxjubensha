@@ -108,7 +108,7 @@ async function getRoomByCode(code) {
 }
 
 const MAX_SPECTATORS = 30;
-// 占座人数：房主（卧底房主虽参与，也沿用原口径不算）、旁观者都不算
+// 占座人数：房主（主持人/上帝）、旁观者都不算
 function seatedCount(room) {
   return (room.players || []).filter((p) => !p.spectator && p.openid !== room.hostOpenid).length;
 }
@@ -175,6 +175,8 @@ const ADMIN_ACTIONS = ['seedScripts', 'setCover', 'purgeRooms'];
 
 const WOLF_NAMES = { wolf: '狼人', seer: '预言家', witch: '女巫', villager: '平民' };
 // 存活玩家（上帝、旁观不算）。纯函数，提到模块作用域——leave 分支在 handler 前段也要用
+// 卧底局真正上桌的人：主持人、旁观者都不算
+const spyPlayersOf = (room) => (room.players || []).filter((p) => !p.spectator && p.openid !== room.hostOpenid);
 const wolfAliveOf = (room) => (room.players || []).filter((p) => !p.out && !p.spectator && p.openid !== room.hostOpenid);
 const wolfRevealData = (sec, players, winner) => ({
   winner,
@@ -283,7 +285,7 @@ exports.handle = async (event, realOpenid) => {
     // ── 创建房间 ──
     if (action === 'create') {
       const busy = { ok: false, msg: '房间太多了，请稍后再试' };
-      // 派对房间（谁是卧底/狼人杀）：无剧本，房主也是玩家
+      // 派对房间（谁是卧底/狼人杀）：无剧本，房主是主持人/上帝，不发词不发身份
       if (event.gameType === 'spy' || event.gameType === 'wolf') {
         const data = {
           hostOpenid: OPENID,
@@ -318,6 +320,11 @@ exports.handle = async (event, realOpenid) => {
       const room = await getRoomByCode(event.roomCode);
       if (!room) return { ok: false, msg: '房间不存在' };
       const already = room.players.find((p) => p.openid === OPENID);
+      // 已在房里：再调一次 join = 同步改过的昵称/头像（只在没开局时，开局后不改，免得投票记录对不上名字）
+      if (already && (!room.status || room.status === 'waiting') && event.nick && (event.nick !== already.nick || (event.avatar && event.avatar !== already.avatar))) {
+        const players = room.players.map((p) => (p.openid === OPENID ? { ...p, nick: String(event.nick).slice(0, 8), avatar: event.avatar || p.avatar } : p));
+        await rooms.doc(room._id).update({ data: { players } });
+      }
       if (already) return { ok: true, roomId: room._id, roomCode: room.roomCode, gameType: room.gameType || '', spectator: !!already.spectator };
       // 旁观者：进房时主动选，或开局后才进来（lateJoin，下一局自动转玩家）
       const started = !!(room.status && room.status !== 'waiting');
@@ -392,7 +399,7 @@ exports.handle = async (event, realOpenid) => {
           }
         }
         if (sec && room.gameType === 'spy' && sec.spies) {
-          const aliveSpies = players.filter((p) => !p.out && !p.spectator && sec.spies.includes(p.openid));
+          const aliveSpies = spyPlayersOf({ ...room, players }).filter((p) => !p.out && sec.spies.includes(p.openid));
           if (aliveSpies.length && aliveSpies.every((p) => p.bot)) {
             await rooms.doc(event.roomId).update({
               data: { players, status: 'finished', voting: false, votes: _.set({}),
@@ -436,9 +443,9 @@ exports.handle = async (event, realOpenid) => {
       // 卧底局：随机词对+随机卧底，词写入 spySecrets（不进 room 文档，防 watch 泄底）
       if (room.gameType === 'spy') {
         if (room.status !== 'waiting') return { ok: false, msg: '游戏已开始' };
-        const ps = (room.players || []).filter((p) => !p.spectator);   // 旁观者不发词
-        if (ps.length < 4) return { ok: false, msg: `至少 4 人才能开始（现在 ${ps.length} 人，旁观不算）` };
-        const notReady = ps.filter((p) => p.openid !== room.hostOpenid && !p.ready);
+        const ps = spyPlayersOf(room);   // 主持人、旁观者都不发词
+        if (ps.length < 4) return { ok: false, msg: `至少 4 名玩家才能开始（主持人和旁观不算，现在 ${ps.length} 人）` };
+        const notReady = ps.filter((p) => !p.ready);
         if (notReady.length) return { ok: false, msg: `还有 ${notReady.length} 名玩家未点准备` };
         let spyCount = room.spyCount === 2 ? 2 : 1;
         if (spyCount === 2 && ps.length < 6) spyCount = 1;   // 人少时兜底 1 卧底
@@ -597,7 +604,7 @@ exports.handle = async (event, realOpenid) => {
       const room = await rooms.doc(event.roomId).get().then((r) => r.data).catch(() => null);
       if (!room || room.gameType !== 'spy') return { ok: false, msg: '房间不存在' };
       const me = (room.players || []).find((p) => p.openid === OPENID);
-      if (!me || !me.spectator) return { ok: false, msg: '只有旁观者能看' };
+      if (!me || !(me.spectator || room.hostOpenid === OPENID)) return { ok: false, msg: '只有主持人和旁观者能看' };
       const sec = await secrets.doc(event.roomId).get().then((r) => r.data).catch(() => null);
       if (!sec) return { ok: false, msg: '本局还没发词' };
       const spies = sec.spies || [];
@@ -641,7 +648,7 @@ exports.handle = async (event, realOpenid) => {
       await secrets.doc(roomId).update({ data: { history: _.push({
         round: room.round, type: 'night',
         kill: night.wolfKill ? nk(night.wolfKill) : '',
-        saved: !!night.witchSave,
+        saved: night.witchSave && night.wolfKill ? nk(night.wolfKill) : '',   // 救的就是被刀的人；存昵称，老代码按真假判断照样能用
         poison: night.witchPoison ? nk(night.witchPoison) : '',
         seerTarget: seerCk ? nk(seerCk.target) : '',
         seerIsWolf: seerCk ? !!seerCk.isWolf : null,
@@ -651,6 +658,7 @@ exports.handle = async (event, realOpenid) => {
       if (wolvesAlive === 0) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'good') };
       else if (wolvesAlive * 2 >= alive.length) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'wolf') };
       else data = { players, status: 'day', announce, dayBallots: {} };
+      data.publicLog = _.push(announce);   // 公开记录：每轮只记全场都该知道的（倒牌/放逐），玩家在房间里随时翻
       data.nightVer = _.inc(1);
       await rooms.where({ _id: roomId, status: 'night', round: room.round }).update({ data });
     };
@@ -691,7 +699,7 @@ exports.handle = async (event, realOpenid) => {
           seerTarget: myCheck ? nickOf(myCheck.target) : '',
           seerIsWolf: myCheck ? !!myCheck.isWolf : null,
           witchDone: !!night.witchDone || !witchAlive,
-          saved: !!night.witchSave,
+          saved: night.witchSave && night.wolfKill ? nickOf(night.wolfKill) : '',
           poison: night.witchPoison ? nickOf(night.witchPoison) : '',
         },
       };
@@ -747,6 +755,8 @@ exports.handle = async (event, realOpenid) => {
           killId: night.wolfKill || '', killNick: night.wolfKill ? nickOf(night.wolfKill) : '',
           canSave: !!(sec.potions && sec.potions.save) && !!night.wolfKill,
           canPoison: !!(sec.potions && sec.potions.poison),
+          saved: night.witchSave && night.wolfKill ? nickOf(night.wolfKill) : '',
+          poison: night.witchPoison ? nickOf(night.witchPoison) : '',
         };
       }
       return { ...base, done: true };
@@ -888,6 +898,7 @@ exports.handle = async (event, realOpenid) => {
         await secrets.doc(event.roomId).update({ data: { night: _.set({ wolfVotes: {} }) } });  // 重置夜晚
       }
       data.nightVer = _.inc(1);
+      data.publicLog = _.push(announce);
       await rooms.where({ _id: event.roomId, status: 'day', round: room.round }).update({ data });
       return { ok: true };
     }
@@ -945,6 +956,7 @@ exports.handle = async (event, realOpenid) => {
         await secrets.doc(event.roomId).update({ data: { night: _.set({ wolfVotes: {} }) } });
       }
       data.nightVer = _.inc(1);
+      data.publicLog = _.push(announce);
       await rooms.where({ _id: event.roomId, status: 'day', round: room.round }).update({ data });
       return { ok: true };
     }
@@ -985,10 +997,11 @@ exports.handle = async (event, realOpenid) => {
       const me = ps.find((p) => p.openid === OPENID);
       if (!me) return { ok: false, msg: '你不在本局中' };
       if (me.spectator) return { ok: false, msg: '旁观者不能投票' };
+      if (OPENID === room.hostOpenid) return { ok: false, msg: '主持人不参与投票' };
       if (me.out) return { ok: false, msg: '你已出局，不能投票' };
       if (event.target === OPENID) return { ok: false, msg: '不能投自己' };
       const target = ps.find((p) => p.openid === event.target);
-      if (!target || target.out || target.spectator) return { ok: false, msg: '投票对象无效' };
+      if (!target || target.out || target.spectator || target.openid === room.hostOpenid) return { ok: false, msg: '投票对象无效' };
 
       // 只记票（可改票）；是否结算由房主点「公布本轮结果」决定，不再自动出结果
       await rooms.doc(event.roomId).update({ data: { ['votes.' + OPENID]: event.target } });
@@ -1005,7 +1018,7 @@ exports.handle = async (event, realOpenid) => {
       if (!room.voting) return { ok: false, msg: '本轮还没开启投票' };
 
       const votes = room.votes || {};
-      const alive = (room.players || []).filter((p) => !p.out && !p.spectator);
+      const alive = spyPlayersOf(room).filter((p) => !p.out);
       const voters = alive.filter((p) => !p.bot);   // 机器人不投票，但仍可被投
       if (!voters.every((p) => votes[p.openid])) return { ok: false, msg: '还有人没投票，等投满再公布' };
 
@@ -1024,7 +1037,7 @@ exports.handle = async (event, realOpenid) => {
       const players = tie
         ? room.players
         : room.players.map((p) => (p.openid === outId ? { ...p, out: true } : p));
-      const aliveAfter = players.filter((p) => !p.out && !p.spectator);
+      const aliveAfter = spyPlayersOf({ ...room, players }).filter((p) => !p.out);
       const aliveSpies = aliveAfter.filter((p) => spies.includes(p.openid)).length;
       const aliveCivil = aliveAfter.length - aliveSpies;
       const lastVote = {
@@ -1074,7 +1087,7 @@ exports.handle = async (event, realOpenid) => {
         const players = room.players.filter((p) => !p.bot)
           .map((p) => ({ ...p, ready: false, out: false, spectator: !!p.spectator && !p.lateJoin, lateJoin: false }));
         await rooms.doc(event.roomId).update({
-          data: { players, status: 'waiting', round: 0, reveal: _.remove(), announce: _.remove(), nightVer: _.remove(), votes: _.set({}), voting: false, lastVote: _.remove() },
+          data: { players, status: 'waiting', round: 0, reveal: _.remove(), announce: _.remove(), publicLog: _.remove(), nightVer: _.remove(), votes: _.set({}), voting: false, lastVote: _.remove() },
         });
         await secrets.doc(event.roomId).remove().catch(() => {});
         return { ok: true };

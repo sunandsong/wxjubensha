@@ -110,8 +110,8 @@ async function fuzzSpy(seed) {
 
     await game.handle({ action: 'spyVoteOpen', roomId: c.roomId }, H);
     const r3 = room(db);
-    const voters = r3.players.filter((p) => !p.out && !p.spectator && !p.bot);
-    const targets = r3.players.filter((p) => !p.out && !p.spectator);
+    const voters = r3.players.filter((p) => !p.out && !p.spectator && !p.bot && p.openid !== H);
+    const targets = r3.players.filter((p) => !p.out && !p.spectator && p.openid !== H);
     for (const v of voters) {
       const t = targets.find((x) => x.openid !== v.openid);
       if (t) await game.handle({ action: 'spyVote', roomId: c.roomId, target: t.openid }, v.openid);

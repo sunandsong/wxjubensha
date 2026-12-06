@@ -135,6 +135,7 @@ Page({
     wx.vibrateShort && wx.vibrateShort({ type: 'light' });
     // 乐观更新：先让界面立刻变，watch 推送后以云端为准
     const want = !this.data.myReady;
+    if (want && !(await app.requireNick())) return;   // 默认昵称不许准备，先改名
     this._pendingReady = { want, until: Date.now() + 3000 };   // 3 秒内旧快照不许把我打回去
     this.setData({
       myReady: want,

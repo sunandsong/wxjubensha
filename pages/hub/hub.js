@@ -240,6 +240,7 @@ Page({
     app.track('profile_close', { action: nick ? 'done' : 'empty' });
     if (this.data.loginGender) wx.setStorageSync('gender', this.data.loginGender);
     app.ensureProfile();
+    app.syncProfileToRoom();
     this.setData({ needLogin: false });
     this.onShow();                      // 顺手刷新昵称/头像和小手提示
   },

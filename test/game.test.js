@@ -46,9 +46,9 @@ async function spyBotTakeover() {
   const gone = room(db).players.find((p) => p.openid === quitter);
   assert.strictEqual(gone && gone.bot, true, '退出者应标记为机器人托管');
 
-  // 开投票 → 剩下的真人投票（卧底局房主也发词、也要投）→ 房主公布，机器人不投不该卡住
+  // 开投票 → 剩下的真人投票（主持人不投）→ 主持人公布，机器人不投不该卡住
   ok(await game.handle({ action: 'spyVoteOpen', roomId: c.roomId }, H), '开启投票');
-  const voters = [H, ...P].filter((id) => id !== quitter);
+  const voters = P.filter((id) => id !== quitter);
   for (const id of voters) {
     ok(await game.handle({ action: 'spyVote', roomId: c.roomId, target: quitter }, id), `${id} 投票`);
   }
@@ -150,8 +150,7 @@ async function autoWinWhenThreatLeaves() {
     for (const id of P) ok(await game.handle({ action: 'ready', roomId: c.roomId }, id), `${id} 准备`);
     ok(await game.handle({ action: 'start', roomId: c.roomId }, H), '开始');
     const sec = Object.values(db._store.spySecrets)[0];
-    const spies = sec.spies.filter((id) => id !== H);   // 房主也可能是卧底，他退出走的是解散
-    if (!spies.length) return console.log('  ⚠️ 本次随机到房主当卧底，跳过该 case');
+    const spies = sec.spies;
     let last;
     for (const s2 of spies) last = await game.handle({ action: 'leave', roomId: c.roomId }, s2);
     assert.strictEqual(last.finished, 'civil', '❌ 卧底全退出应直接判平民胜');
@@ -171,8 +170,10 @@ async function normalSpyGame() {
   ok(await game.handle({ action: 'start', roomId: c.roomId }, H), '开始');
 
   const sec = Object.values(db._store.spySecrets)[0];
-  const all = [H, ...P];
-  assert.strictEqual(Object.keys(sec.words).length, all.length, '每人都该发到词（房主也参与）');
+  const all = P;
+  assert.strictEqual(Object.keys(sec.words).length, P.length, '每个玩家都该发到词');
+  assert.ok(!sec.words[H], '❌ 主持人不该发到词');
+  assert.ok(!sec.spies.includes(H), '❌ 主持人不该当卧底');
 
   // 全员投同一个平民出局，然后公布
   const victim = all.find((id) => !sec.spies.includes(id));
@@ -181,6 +182,8 @@ async function normalSpyGame() {
     ok(await game.handle({ action: 'spyVote', roomId: c.roomId, target: victim }, id), `${id} 投票`);
   }
   ok(await game.handle({ action: 'spyVote', roomId: c.roomId, target: all.find((x) => x !== victim) }, victim), '被投者也投票');
+  assert.ok(!(await game.handle({ action: 'spyVote', roomId: c.roomId, target: victim }, H)).ok, '❌ 主持人不该能投票');
+  assert.ok(!(await game.handle({ action: 'spyVote', roomId: c.roomId, target: H }, P[0])).ok, '❌ 主持人不该能被投');
   ok(await game.handle({ action: 'spyReveal', roomId: c.roomId }, H), '公布结果');
   const r = room(db);
   assert.ok(r.players.find((p) => p.openid === victim).out, '最高票应出局');
@@ -220,7 +223,51 @@ async function normalWolfGame() {
   for (const id of alive) ok(await game.handle({ action: 'wolfVote', roomId: c.roomId, target: wolves[0] }, id), `${id} 投票`);
   ok(await game.handle({ action: 'wolfDusk', roomId: c.roomId }, H), '宣布天黑');
   assert.ok(['night', 'finished'].includes(room(db).status), '天黑后应入夜或已分胜负');
+  const pub = room(db).publicLog;
+  assert.strictEqual(pub.length, 2, '一夜一天后公开记录应有 2 条');
+  assert.deepStrictEqual(pub[0].deaths, [prey], '第 1 夜倒牌应是被刀的人');
+  assert.strictEqual(pub[1].type, 'out', '第 1 天应记放逐');
+  ok(await game.handle({ action: 'reset', roomId: c.roomId }, H), '再来一局');
+  assert.ok(!room(db).publicLog, '再来一局应清掉上局公开记录');
   console.log('  ✅ 狼人杀正常局：刀/查/药、天亮出局、白天投票、天黑都正常');
+}
+
+// ── 女巫救人：上帝视角、女巫自己、对局记录都要看得到救的是谁 ──
+async function witchSaveShowsName() {
+  const { game, db } = loadGame();
+  const H = 'wg';
+  const P = ['k1', 'k2', 'k3', 'k4', 'k5', 'k6'];
+  const c = ok(await game.handle({ action: 'create', gameType: 'wolf', nick: '上帝' }, H), '建房');
+  for (const id of P) ok(await game.handle({ action: 'join', roomCode: c.roomCode, nick: id }, id), `${id} 进房`);
+  for (const id of P) ok(await game.handle({ action: 'ready', roomId: c.roomId }, id), `${id} 准备`);
+  ok(await game.handle({ action: 'start', roomId: c.roomId }, H), '开始');
+  const sec = Object.values(db._store.spySecrets)[0];
+  const roleOf = (id) => sec.roles[id];
+  const wolves = P.filter((id) => roleOf(id) === 'wolf');
+  const seer = P.find((id) => roleOf(id) === 'seer');
+  const witch = P.find((id) => roleOf(id) === 'witch');
+  const prey = P.find((id) => roleOf(id) === 'villager');
+  for (const w of wolves) ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'kill', target: prey }, w), `${w} 选刀`);
+  ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'killConfirm' }, wolves[0]), '确认刀');
+  ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'check', target: wolves[0] }, seer), '预言家查验');
+  ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'save' }, witch), '女巫救人');
+  assert.strictEqual(room(db).status, 'night', '收齐行动后应等上帝宣布天亮');
+  {
+    const ws = await game.handle({ action: 'wolfNightState', roomId: c.roomId }, witch);
+    assert.strictEqual(ws.saved, prey, '❌ 女巫自己看不到救了谁');
+    const god = ok(await game.handle({ action: 'wolfGod', roomId: c.roomId }, H), '上帝视角');
+    assert.strictEqual(god.night.saved, prey, '❌ 上帝看不到女巫救了谁');
+    ok(await game.handle({ action: 'wolfForce', roomId: c.roomId }, H), '宣布天亮');
+  }
+  assert.ok(!room(db).players.find((p) => p.openid === prey).out, '被救的人不该出局');
+  const night1 = Object.values(db._store.spySecrets)[0].history.find((h) => h.type === 'night');
+  assert.strictEqual(night1.saved, prey, '❌ 对局记录里没写救了谁');
+  // 玩家能看的公开记录：只有平安夜/倒牌，不能漏出谁被刀、谁救的
+  const pub = room(db).publicLog;
+  assert.strictEqual(pub.length, 1, '天亮后公开记录应有 1 条');
+  assert.strictEqual(pub[0].peace, true, '被救了应是平安夜');
+  assert.ok(!JSON.stringify(pub).includes('saved') && !JSON.stringify(pub).includes('kill'), '❌ 公开记录漏了夜里的秘密');
+  console.log('  ✅ 女巫救人：上帝视角 / 女巫自己 / 对局记录都显示救了谁');
 }
 
 async function normalScriptGame() {
@@ -302,7 +349,7 @@ async function oneWolfLeavesStillKills() {
 async function resetClearsBots() {
   const { game, db } = loadGame();
   const H = 'rh';
-  const P = ['r1', 'r2', 'r3', 'r4'];
+  const P = ['r1', 'r2', 'r3', 'r4', 'r5'];   // 走一个还剩 4 个玩家（主持人不算）
   const c = ok(await game.handle({ action: 'create', gameType: 'spy', nick: '房主' }, H), '建房');
   for (const id of P) ok(await game.handle({ action: 'join', roomCode: c.roomCode, nick: id }, id), `${id} 进房`);
   for (const id of P) ok(await game.handle({ action: 'ready', roomId: c.roomId }, id), `${id} 准备`);
@@ -367,7 +414,7 @@ async function hostLeaveDissolves() {
 async function spectatorFlow() {
   const { game, db } = loadGame();
   const H = 'ph';
-  const P = ['q1', 'q2'];   // 卧底局房主也算玩家：房主+2=3，差一个才够 4
+  const P = ['q1', 'q2', 'q3'];   // 主持人不算玩家：3 人，差一个才够 4
   const c = ok(await game.handle({ action: 'create', gameType: 'spy', nick: '房主' }, H), '建房');
   for (const id of P) ok(await game.handle({ action: 'join', roomCode: c.roomCode, nick: id }, id), `${id} 进房`);
   ok(await game.handle({ action: 'join', roomCode: c.roomCode, nick: '吃瓜', spectator: true }, 'spec'), '旁观进房');
@@ -376,7 +423,7 @@ async function spectatorFlow() {
   assert.strictEqual(spec.spectator, true, '应标记为旁观');
   assert.strictEqual(await game.handle({ action: 'ready', roomId: c.roomId }, 'spec').then((x) => x.ok), false, '旁观者不该能准备');
 
-  // 人不够（房主+2 个玩家=3，旁观不算）：开局应被拒
+  // 人不够（3 个玩家，主持人和旁观不算）：开局应被拒
   for (const id of P) ok(await game.handle({ action: 'ready', roomId: c.roomId }, id), `${id} 准备`);
   const bad = await game.handle({ action: 'start', roomId: c.roomId }, H);
   assert.ok(!bad.ok, '❌ 旁观者被算进人数了，3 人不该能开局');
@@ -412,6 +459,7 @@ async function lateJoinBecomesPlayer() {
 (async () => {
   await normalSpyGame();
   await normalWolfGame();
+  await witchSaveShowsName();
   await normalScriptGame();
   await scriptBotDoesNotBlockReveal();
   await oneWolfLeavesStillKills();

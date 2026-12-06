@@ -225,6 +225,12 @@ Page({
       announceText = `🪦 ${a.nick} 被放逐出村，TA 是「${a.roleName}」`;
       lastDeaths = a.nick ? [a.nick] : [];
     }
+    // 玩家看公开记录（倒牌/放逐，房间文档里实时推）；上帝/旁观者看完整记录，在 _fetchGod 里拿
+    if (!iAmSpectator && room.hostOpenid !== this.data.openid) {
+      this.setData({ gameLog: (room.publicLog || []).map((x) => (x.type === 'dawn'
+        ? { type: 'night', round: x.round, pub: true, deaths: x.peace ? [] : (x.deaths || []) }
+        : { type: 'day', round: x.round, out: x.nick, role: x.roleName })) });
+    }
     const rv = room.reveal || null;
     const dayBallots = room.dayBallots || {};
     const alivePs = others.filter((p) => !p.out);
@@ -450,7 +456,7 @@ Page({
         if (it.type === 'night') {
           const parts = [`第${it.round}夜`, it.kill ? `狼刀「${it.kill}」` : '狼空刀'];
           if (it.seerTarget) parts.push(`预言家验「${it.seerTarget}」→${it.seerIsWolf ? '狼' : '好人'}`);
-          if (it.saved) parts.push('女巫救人');
+          if (it.saved) parts.push(`女巫救「${it.saved}」`);
           if (it.poison) parts.push(`女巫毒「${it.poison}」`);
           parts.push(`倒牌：${(it.deaths && it.deaths.length) ? it.deaths.join('、') : '平安夜'}`);
           lines.push(parts.join(' · '));
@@ -535,6 +541,7 @@ Page({
   async toggleReady() {
     // 乐观更新：先让界面立刻变（按钮文案+勾章），云端后台同步，失败回滚
     const want = !this.data.myReady;
+    if (want && !(await app.requireNick())) return;   // 默认昵称不许准备，先改名
     this._pendingReady = { want, until: Date.now() + 3000 };   // 3 秒内旧快照不许把我打回去
     this.setData({
       myReady: want,

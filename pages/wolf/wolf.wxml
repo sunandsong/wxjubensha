@@ -108,8 +108,10 @@
       </block>
       <!-- 玩家:简短说明 -->
       <block wx:else>
+        <view class="ph-ann" wx:if="{{announceText}}">{{announceText}}</view>
         <view class="ph-sub" wx:if="{{status === 'night'}}">天黑请闭眼 · 对应角色在小程序里悄悄行动</view>
         <view class="ph-sub" wx:if="{{status === 'day'}}">{{iAmSpectator ? '大家讨论投票中 · 旁观者不投票' : '讨论发言 · 点你要放逐的人投票（可改票）'}}</view>
+        <view class="copy-link" wx:if="{{!iAmSpectator}}" bindtap="showLog">📜 每一轮记录（{{gameLog.length}}）</view>
       </block>
     </view>
 
@@ -126,7 +128,7 @@
       <block wx:if="{{status === 'night' && god && god.night}}">
         <view class="hb-line">🐺 狼人：{{god.night.kill ? '已刀 ' + god.night.kill : (god.night.emptyKill ? '空刀' : '行动中…')}}</view>
         <view class="hb-line">🔮 预言家：{{god.night.seerTarget ? '查验 ' + god.night.seerTarget + ' → ' + (god.night.seerIsWolf ? '狼人 🐺' : '好人 🙂') : (god.night.seerDone ? '（本夜无预言家）' : '行动中…')}}</view>
-        <view class="hb-line">🧪 女巫：{{god.night.saved ? '用解药救人 ' : ''}}{{god.night.poison ? '毒了 ' + god.night.poison : ''}}{{(!god.night.saved && !god.night.poison) ? (god.night.witchDone ? '不用药' : '行动中…') : ''}}</view>
+        <view class="hb-line">🧪 女巫：{{god.night.saved ? '救了 ' + god.night.saved + ' ' : ''}}{{god.night.poison ? '毒了 ' + god.night.poison : ''}}{{(!god.night.saved && !god.night.poison) ? (god.night.witchDone ? '不用药' : '行动中…') : ''}}</view>
         <view class="hb-line hb-dim">解药 {{god.potions.save ? '还在' : '已用'}} · 毒药 {{god.potions.poison ? '还在' : '已用'}}</view>
       </block>
       <block wx:elif="{{status === 'day'}}">
@@ -214,7 +216,7 @@
           <button class="btn btn-ghost witch-btn" wx:if="{{night.canPoison}}" bindtap="openPoisonPick">☠️ 用毒药（选一名玩家）</button>
           <button class="btn btn-ghost witch-btn" bindtap="witchSkip">🌙 不用药</button>
         </block>
-        <view class="muted night-wait" wx:else>今晚已行动，等待天亮…</view>
+        <view class="muted night-wait" wx:else>{{night.saved ? '💊 你救了「' + night.saved + '」，' : ''}}{{night.poison ? '☠️ 你毒了「' + night.poison + '」，' : ''}}{{(!night.saved && !night.poison) ? '今晚没用药，' : ''}}等待天亮…</view>
       </view>
 
       <!-- 平民 -->
@@ -261,9 +263,9 @@
         <view class="log-item {{it.type}}" wx:for="{{gameLog}}" wx:key="index" wx:for-item="it">
           <view class="log-round">第 {{it.round}} {{it.type === 'night' ? '夜' : '天'}}</view>
           <block wx:if="{{it.type === 'night'}}">
-            <view class="log-line">🐺 狼人{{it.kill ? '刀了 ' + it.kill : '空刀'}}</view>
+            <view class="log-line" wx:if="{{!it.pub}}">🐺 狼人{{it.kill ? '刀了 ' + it.kill : '空刀'}}</view>
             <view class="log-line" wx:if="{{it.seerTarget}}">🔮 预言家验 {{it.seerTarget}} → {{it.seerIsWolf ? '狼人🐺' : '好人🙂'}}</view>
-            <view class="log-line" wx:if="{{it.saved}}">🧪 女巫用解药救人</view>
+            <view class="log-line" wx:if="{{it.saved}}">🧪 女巫救了 {{it.saved}}</view>
             <view class="log-line" wx:if="{{it.poison}}">🧪 女巫毒了 {{it.poison}}</view>
             <view class="log-line log-dead">☠️ 倒牌：{{it.deaths.length ? it.deaths : '平安夜'}}</view>
           </block>

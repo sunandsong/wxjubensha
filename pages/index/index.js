@@ -177,6 +177,8 @@ Page({
     const nick = (this.data.nick || '').trim().slice(0, 8);
     if (!nick) return this.setData({ authStep: 2 });
     wx.setStorageSync('nick', nick);
+    wx.setStorageSync('nickSet', 1);
+    app.syncProfileToRoom();
     this.setData({ nick, needAuth: false, editing: false });
     // 资料完善后，执行刚才被挡下的动作（开本/进房）
     const fn = this._pendingAuthAction; this._pendingAuthAction = null;

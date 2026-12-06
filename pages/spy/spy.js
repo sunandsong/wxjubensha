@@ -1,4 +1,4 @@
-// 谁是卧底 · 房间模式：创建/加入 → 全员准备 → 云端发词（房主也参与）→ 群里描述+口头投票 → 揭晓
+// 谁是卧底 · 房间模式：创建/加入 → 全员准备 → 云端发词（房主当主持人，不发词不投票）→ 群里描述+口头投票 → 揭晓
 const app = getApp();
 const IMGCACHE = require('../../utils/imgCache.js');
 
@@ -209,7 +209,7 @@ Page({
       isSpy: !!(room.reveal && room.reveal.spies && room.reveal.spies.includes(p.openid)),
       voted: !!votes[p.openid],
     }));
-    const alivePs = players.filter((p) => !p.out);
+    const alivePs = players.filter((p) => !p.out && !p.isHost);   // 主持人不发词、不投票、不能被投
     const lv = room.lastVote;
     const lastVoteText = lv
       ? (lv.tie ? `第 ${lv.round} 轮平票，无人出局` : `第 ${lv.round} 轮出局：${lv.outNick}（${lv.wasSpy ? '卧底 🎭' : '平民'}）`)
@@ -236,7 +236,7 @@ Page({
       hostScript,
       status: room.status || 'waiting',
       players,
-      emptySlots: Array.from({ length: Math.max(0, 4 - seated.length) }, (v, i) => i),
+      emptySlots: Array.from({ length: Math.max(0, 4 - others.length) }, (v, i) => i),
       spectators,
       iAmSpectator,
       round: room.round || 0,
@@ -244,7 +244,7 @@ Page({
       myReady: !!(me && me.ready),
       readyCount,
       needReady: others.length,
-      canStart: seated.length >= 4 && readyCount === others.length,
+      canStart: others.length >= 4 && readyCount === others.length,
       reveal: room.reveal || null,
       spyNicks,
       iAmSpy: !!(room.reveal && room.reveal.spies && room.reveal.spies.includes(this.data.openid)),
@@ -263,8 +263,8 @@ Page({
     if (!room.voting && this.data.showVote) this.setData({ showVote: false });
     // 回到等待中（再来一局）→ 清掉上一局的词，否则下一局不会去取新词
     if (room.status === 'waiting' && (this.data.word || this.data.godView)) this.setData({ word: '', wdSize: 80, peeking: false, godView: null });
-    if (iAmSpectator) {
-      // 旁观者：拉上帝视角（一局内词不变，拉一次即可）
+    if (iAmSpectator || room.hostOpenid === this.data.openid) {
+      // 旁观者和主持人：拉上帝视角（一局内词不变，拉一次即可）
       if (room.status !== 'waiting' && !this.data.godView) this._fetchGod();
       return;
     }
@@ -324,6 +324,7 @@ Page({
   async toggleReady() {
     // 乐观更新：先让界面立刻变（按钮文案+勾章），云端后台同步，失败回滚
     const want = !this.data.myReady;
+    if (want && !(await app.requireNick())) return;   // 默认昵称不许准备，先改名
     this._pendingReady = { want, until: Date.now() + 3000 };   // 3 秒内旧快照不许把我打回去
     this.setData({
       myReady: want,
@@ -339,7 +340,7 @@ Page({
 
   async startGame() {
     if (!this.data.canStart) {
-      if (this.data.players.length < 4) return wx.showToast({ title: '至少 4 名玩家才能开始（旁观不算）', icon: 'none' });
+      if (this.data.needReady < 4) return wx.showToast({ title: '至少 4 名玩家才能开始（主持人和旁观不算）', icon: 'none' });
       return wx.showToast({ title: '等所有玩家点准备', icon: 'none' });
     }
     this.setData({ starting: true });

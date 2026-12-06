@@ -50,6 +50,7 @@ Page({
     wx.setStorageSync('nick', nick);
     wx.setStorageSync('nickSet', 1);
     if (this.data.gender) wx.setStorageSync('gender', this.data.gender);
+    app.syncProfileToRoom();   // 在房间里的话，房间里的名字跟着变
     wx.showToast({ title: '已保存', icon: 'success' });
     setTimeout(() => wx.navigateBack(), 400);
   },

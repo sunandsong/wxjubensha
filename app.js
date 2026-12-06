@@ -217,6 +217,39 @@ App({
   },
 
 
+  // 改完资料后同步到当前所在房间（服务端只在没开局时改）
+  syncProfileToRoom() {
+    const s = this.getSession() || this.getSpySession() || this.getWolfSession();
+    if (!s || !s.roomCode) return Promise.resolve();
+    const { nick, avatar } = this.ensureProfile();
+    return this.callGame({ action: 'join', roomCode: String(s.roomCode), nick, avatar }).catch(() => {});
+  },
+
+  // 点「准备」前：还是默认昵称就必须先改名。返回 true = 可以继续准备
+  requireNick() {
+    if (this.globalData.testUid || !this.isDefaultNick()) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      wx.showModal({
+        title: '先起个昵称再准备',
+        editable: true,
+        placeholderText: '最多 8 个字，让大家认得你',
+        confirmText: '准备',
+        success: async (r) => {
+          const nick = ((r.confirm && r.content) || '').trim().slice(0, 8);
+          if (!nick) {
+            if (r.confirm) wx.showToast({ title: '昵称不能为空', icon: 'none' });
+            return resolve(false);
+          }
+          wx.setStorageSync('nick', nick);
+          wx.setStorageSync('nickSet', 1);
+          await this.syncProfileToRoom();
+          resolve(true);
+        },
+        fail: () => resolve(false),
+      });
+    });
+  },
+
   // 还在用默认头像（没自己设过）
   isDefaultAvatar() {
     const av = wx.getStorageSync('avatar');

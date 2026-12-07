@@ -118,7 +118,7 @@
 
 
 /* ── 身份卡：图腾卡背,长按翻开木刻角色牌 ── */
-.idcard { position: relative; width: 340rpx; height: 480rpx; margin: 20rpx auto 6rpx;
+.idcard { position: relative; width: 260rpx; height: 368rpx; margin: 20rpx auto 6rpx;
   perspective: 1400rpx; }
 /* 内层随点击绕 Y 轴翻 180° */
 .id-inner { position: absolute; inset: 0; transform-style: preserve-3d;
@@ -313,3 +313,46 @@
 
 /* 流量主广告：跟上面的列表留点距离，拉不到广告时整块不占位 */
 .rm-ad { display: block; margin: 1.6vh 0 0; }
+
+/* ── 看身份弹框：大卡绝对居中（JS 按窗口中心算飞回小卡的位移），翻开看身份 ── */
+.peek-mask { position: fixed; inset: 0; z-index: 40;
+  background: rgba(10,6,20,0); transition: background 0.35s; }
+.peek-mask.on { background: rgba(10,6,20,0.85); }
+.idcard.idcard-big { position: absolute; left: 50%; top: 50%; margin: -340rpx 0 0 -240rpx;
+  width: 480rpx; height: 680rpx; perspective: 2000rpx; will-change: transform; }
+.idcard.idcard-big .id-inner { transition: transform 0.65s cubic-bezier(0.25, 0.9, 0.3, 1); }
+.idcard-big .id-name { bottom: 24rpx; font-size: 44rpx; letter-spacing: 6rpx; }
+.idcard-big .id-mates { bottom: 96rpx; font-size: 30rpx; }
+.peek-tip { position: absolute; left: 0; right: 0; top: 50%; margin-top: 376rpx; padding: 0 60rpx;
+  text-align: center; font-size: 26rpx; color: #b3a6cc; opacity: 0; transition: opacity 0.3s; }
+.peek-mask.on .peek-tip { opacity: 1; }
+
+/* 狼人：意见不一致提示 + 定刀倒计时 */
+/* 悬浮在屏幕顶部；pointer-events:none 不挡下面的按钮 */
+.wolf-float { position: fixed; left: 24rpx; right: 24rpx; top: 20rpx; z-index: 45; pointer-events: none;
+  animation: wsDrop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.wolf-split { padding: 18rpx 22rpx; border-radius: 16rpx; text-align: center;
+  background: rgba(60,14,26,0.94); border: 1rpx solid rgba(255,79,109,0.7);
+  box-shadow: 0 10rpx 30rpx rgba(0,0,0,0.5); animation: wsShake 0.4s ease-in-out 0.35s; }
+.wolf-split + .wolf-split { margin-top: 14rpx; }
+.ws-title { font-size: 28rpx; font-weight: 800; color: #ff6b81; }
+.ws-sub { margin-top: 6rpx; font-size: 23rpx; line-height: 1.5; color: #f3c9d1; }
+.kill-cd { margin-top: 20rpx; display: flex; flex-direction: column; align-items: center; }
+.cd-num { width: 120rpx; height: 120rpx; line-height: 120rpx; border-radius: 50%; text-align: center;
+  font-size: 64rpx; font-weight: 900; color: #fff;
+  background: radial-gradient(circle at 35% 30%, #e0485f, #8f1f33);
+  box-shadow: 0 0 0 6rpx rgba(224,72,95,0.25), 0 8rpx 30rpx rgba(224,72,95,0.45);
+  animation: cdPop 0.9s ease-out; }
+.kill-cd.split .cd-num { background: radial-gradient(circle at 35% 30%, #ffb347, #c9711a);
+  box-shadow: 0 0 0 6rpx rgba(255,179,71,0.25), 0 8rpx 30rpx rgba(255,179,71,0.45); }
+.cd-label { margin-top: 12rpx; font-size: 24rpx; color: #cfc6e4; }
+@keyframes cdPop { 0% { transform: scale(1.5); opacity: 0.2; } 30% { transform: scale(0.95); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes wsShake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-10rpx); } 75% { transform: translateX(10rpx); } }
+.vt-mate { margin-left: 8rpx; padding: 0 10rpx; border-radius: 999rpx; font-size: 18rpx; font-weight: 700;
+  color: #fff; background: #a8324e; vertical-align: middle; }
+@keyframes wsDrop { from { transform: translateY(-140%); opacity: 0; } to { transform: none; opacity: 1; } }
+.mate-act { margin-bottom: 14rpx; padding: 16rpx 22rpx; border-radius: 16rpx; text-align: center;
+  font-size: 28rpx; font-weight: 700; color: #fff; background: rgba(40,28,64,0.95);
+  border: 1rpx solid rgba(196,77,255,0.6); box-shadow: 0 10rpx 30rpx rgba(0,0,0,0.5);
+  animation: wsDrop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.cd-now { width: 100%; margin-top: 18rpx; }

@@ -715,10 +715,11 @@ exports.handle = async (event, realOpenid) => {
       if (!sec) return { ok: false, msg: '本局还没发身份' };
       const role = sec.roles[OPENID];
       if (!role) return { ok: false, msg: '你不在本局中' };
-      const mates = role === 'wolf'
-        ? (room.players || []).filter((p) => sec.roles[p.openid] === 'wolf' && p.openid !== OPENID).map((p) => p.nick)
+      const matePs = role === 'wolf'
+        ? (room.players || []).filter((p) => sec.roles[p.openid] === 'wolf' && p.openid !== OPENID)
         : [];
-      return { ok: true, role, mates };
+      // mateIds：前端给「刀队友」做提示用（只发给狼人自己）
+      return { ok: true, role, mates: matePs.map((p) => p.nick), mateIds: matePs.map((p) => p.openid) };
     }
 
     // ── 狼人杀：夜晚状态（只回自己角色可见的信息）──
@@ -742,7 +743,13 @@ exports.handle = async (event, realOpenid) => {
         const votes = aliveWolves.map((p) => ({ nick: p.nick, target: nickOf((night.wolfVotes || {})[p.openid]) }));
         const allVoted = aliveWolves.every((p) => (night.wolfVotes || {})[p.openid]);
         const voteSig = aliveWolves.map((p) => p.openid + ':' + ((night.wolfVotes || {})[p.openid] || '')).join('|');
-        return { ...base, myVote: (night.wolfVotes || {})[OPENID] || '', votes, wolfCount: aliveWolves.length, allVoted, voteSig, done: wolvesDone, kill: wolvesDone && night.wolfKill ? nickOf(night.wolfKill) : '' };
+        // 意见不一致时，到点会刀谁（和 killConfirm 同一规则：取最后改动的那一票），给狼人提前看清
+        let lead = '';
+        if (allVoted && new Set(aliveWolves.map((p) => night.wolfVotes[p.openid])).size > 1) {
+          const last = aliveWolves.slice().sort((a, b) => ((night.wolfTs || {})[b.openid] || 0) - ((night.wolfTs || {})[a.openid] || 0))[0];
+          lead = nickOf(night.wolfVotes[last.openid]);
+        }
+        return { ...base, myVote: (night.wolfVotes || {})[OPENID] || '', votes, wolfCount: aliveWolves.length, allVoted, voteSig, lead, done: wolvesDone, kill: wolvesDone && night.wolfKill ? nickOf(night.wolfKill) : '' };
       }
       if (role === 'seer') {
         const history = (sec.checks || []).map((c) => ({ round: c.round, nick: nickOf(c.target), isWolf: c.isWolf }));

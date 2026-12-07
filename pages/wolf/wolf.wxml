@@ -140,20 +140,14 @@
     <!-- 我的身份卡（玩家）：图腾卡背,长按翻开角色牌 -->
     <view class="card word-card" wx:if="{{status !== 'waiting' && !isHost && !iAmSpectator}}">
       <view class="sec-title">我的身份{{myOut ? '（已出局 👻）' : ''}}</view>
-      <view class="idcard {{peeking ? 'open' : ''}}" bindtap="toggleCard">
+      <!-- 页面上只放一张盖着的小卡（和卧底词卡一样大），点一下弹出大卡翻开看身份（见页面底部 peek-mask） -->
+      <view class="idcard" id="roleCard" bindtap="toggleCard">
         <view class="id-inner">
-          <!-- 背面(牌背) -->
           <view class="id-face id-back">
             <image class="id-img" src="{{backUrl || '/assets/games/th_wolf_back.jpg'}}" mode="aspectFill"></image>
           </view>
-          <!-- 正面(角色牌) -->
-          <view class="id-face id-front">
-            <image wx:if="{{roleImg}}" class="id-img" src="{{roleImg}}" mode="aspectFill"></image>
-            <view wx:else class="id-img id-front-css">{{roleText}}</view>
-            <view class="id-mates" wx:if="{{peeking && matesText}}">狼队友：{{matesText}}</view>
-            <view class="id-name" wx:if="{{peeking}}">{{roleText}}</view>
-          </view>
         </view>
+        <view class="id-hint">点击查看你的身份</view>
       </view>
     </view>
 
@@ -192,7 +186,13 @@
         <block wx:else>
           <button class="btn" bindtap="openKillPick">{{myTargetNick ? '改目标（现选：' + myTargetNick + '）' : '🔪 选择今晚要刀的人'}}</button>
           <button class="btn kill-confirm" wx:if="{{night.wolfCount <= 1 && myTargetNick}}" bindtap="confirmKill">确认刀「{{myTargetNick}}」</button>
-          <view class="muted center wolf-hint" wx:if="{{killCountdown > 0}}">双方已选定 · {{killCountdown}} 秒后定刀（改选可重置）</view>
+          <!-- 刀自己人 / 意见不一致的提示：悬浮在屏幕顶部（见页面底部 wolf-float） -->
+          <!-- 定刀倒计时：大数字每秒弹一下 -->
+          <view class="kill-cd {{wolfSplit ? 'split' : ''}}" wx:if="{{killCountdown > 0}}">
+            <view class="cd-num" wx:for="{{[killCountdown]}}" wx:key="*this">{{item}}</view>
+            <view class="cd-label">秒后定刀{{wolfSplit ? '' : '「' + myTargetNick + '」'}} · 改选会重新计时</view>
+            <button class="btn kill-confirm cd-now" bindtap="confirmKillNow">不等了，立即定刀{{wolfSplit ? (night.lead ? '「' + night.lead + '」' : '') : '「' + myTargetNick + '」'}}</button>
+          </view>
           <view class="muted center wolf-hint" wx:elif="{{night.wolfCount > 1 && myTargetNick}}">已选，等狼队友一起选定</view>
         </block>
       </view>
@@ -290,7 +290,7 @@
             <image wx:if="{{item.avatar}}" class="vt-img" src="{{item.avatar}}" mode="aspectFill" />
             <block wx:else>{{item.nick[0]}}</block>
           </view>
-          <view class="vt-nick">{{item.nick}}</view>
+          <view class="vt-nick">{{item.nick}}<text class="vt-mate" wx:if="{{pickMode === 'kill' && mateMap[item.openid]}}">🐺队友</text></view>
           <view class="vt-check" wx:if="{{pickMode === 'kill' && item.openid === myTarget}}">✓ 现选</view>
         </view>
       </view>
@@ -317,6 +317,37 @@
       <view class="m-btns"><button class="m-cancel" bindtap="hideVoteSheet">关闭</button></view>
     </view>
   </view>
+</view>
+
+<!-- 狼人选刀提示：悬浮在屏幕顶部，不挡点击；只在夜里选刀阶段出现 -->
+<view class="wolf-float" wx:if="{{mode === 'room' && status === 'night' && role === 'wolf' && night && !night.done && (mateActs.length || wolfMateWarn || wolfSplit)}}">
+  <view class="mate-act" wx:for="{{mateActs}}" wx:key="id">{{item.text}}</view>
+  <view class="wolf-split" wx:if="{{wolfMateWarn}}">
+    <view class="ws-title">🐺 刀的是自己人！</view>
+    <view class="ws-sub">{{wolfMateWarn}}，确定的话就不用管</view>
+  </view>
+  <view class="wolf-split" wx:if="{{wolfSplit}}">
+    <view class="ws-title">⚠️ 狼队意见不一致</view>
+    <view class="ws-sub">{{night.lead ? '到点会刀「' + night.lead + '」（以最后改选的为准）' : '到点以最后改选的那一刀为准'}}，想统一就改成同一个人</view>
+  </view>
+</view>
+
+<!-- 看身份弹框：大卡从小卡位置飞到屏幕中央放大并翻开；点任意处翻回、缩回小卡位置 -->
+<view class="peek-mask {{peekShow ? 'on' : ''}}" wx:if="{{peeking}}" bindtap="toggleCard" catchtouchmove="noop">
+  <view class="idcard idcard-big {{peekOpen ? 'open' : ''}}" style="{{peekStyle}}">
+    <view class="id-inner">
+      <view class="id-face id-back">
+        <image class="id-img" src="{{backUrl || '/assets/games/th_wolf_back.jpg'}}" mode="aspectFill"></image>
+      </view>
+      <view class="id-face id-front">
+        <image wx:if="{{roleImg}}" class="id-img" src="{{roleImg}}" mode="aspectFill"></image>
+        <view wx:else class="id-img id-front-css">{{roleText}}</view>
+        <view class="id-mates" wx:if="{{matesText}}">狼队友：{{matesText}}</view>
+        <view class="id-name">{{roleText}}</view>
+      </view>
+    </view>
+  </view>
+  <view class="peek-tip">看完点任意处盖回，别让旁边的人看到</view>
 </view>
 
 <id-switch />

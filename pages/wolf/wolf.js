@@ -32,14 +32,15 @@ Page({
     iAmSpectator: false, spectators: [],   // 旁观者：不发身份、不投票，上帝视角
     godRoles: {},       // 旁观者看到的全员身份 { openid: '狼人' }
     // 我的身份
-    role: '', roleName: '', matesText: '', peeking: false,
+    role: '', roleName: '', matesText: '', mateMap: {},   // mateMap：狼队友 { openid: true }，选刀时提示别刀自己人
+    peeking: false, peekOpen: false, peekShow: false, peekStyle: '',
     // 夜晚态（wolfNightState，按角色裁剪）
     night: null, pickPoison: false,
     // 展示
     announceText: '', actTip: '', myTarget: '',
     reveal: null, winnerText: '', lastDeaths: [],
     god: null,          // 夜晚匿名进度(不含身份)
-    killCountdown: 0, myTargetNick: '',   // 双狼定刀倒计时 / 我选的目标昵称
+    killCountdown: 0, myTargetNick: '', wolfSplit: false, wolfMateWarn: '', mateActs: [],   // mateActs：队友刚选/改的刀，顶部弹 3 秒   // 双狼定刀倒计时 / 我选的目标昵称
     seerLog: [],        // 预言家查验记录(本地持久,天亮后仍可回看)
     dayTally: {}, myDayVote: '', dayVoted: 0, aliveVoters: 0,   // 白天投票:得票/我投的/已投人数
     hostScript: '',     // 上帝阶段卡直接展示的主持词全文(点复制即发群)
@@ -80,7 +81,7 @@ Page({
     }
   },
   onHide() { this._closeWatch(); this._clearWolfTimer(); },
-  onUnload() { this._closeWatch(); },
+  onUnload() { this._closeWatch(); clearTimeout(this._mateActTimer); },
 
   // ── 大厅 ──
   // 牌面素材：本地缓存优先
@@ -163,7 +164,7 @@ Page({
     app.saveWolfSession({ roomId, roomCode });
     app.globalData.roomAutoResumed = true;   // 已在房间里，后退回大厅不要再弹回来
     this._nightVer = -1;
-    this.setData({ mode: 'room', roomId, roomCode, role: '', roleName: '', matesText: '', night: null, reveal: null });
+    this.setData({ mode: 'room', roomId, roomCode, role: '', roleName: '', matesText: '', mateMap: {}, night: null, reveal: null });
     this._refresh();
     this._startWatch();
   },
@@ -190,7 +191,7 @@ Page({
   _backToLobby(toast) {
     app.clearWolfSession();
     this._closeWatch();
-    this.setData({ mode: 'lobby', roomId: '', role: '', roleName: '', matesText: '', night: null, reveal: null, peeking: false, pickPoison: false });
+    this.setData({ mode: 'lobby', roomId: '', role: '', roleName: '', matesText: '', mateMap: {}, night: null, reveal: null, peeking: false, pickPoison: false });
     if (toast) wx.showToast({ title: toast, icon: 'none' });
   },
 
@@ -278,7 +279,7 @@ Page({
     this._gameId = room.gameId;
     if (newGame) this._nightVer = -1;   // 新一局第一夜一定要拉一次夜晚视角
     if ((room.status === 'waiting' || newGame) && (this.data.role || this.data.god)) {
-      this.setData({ role: '', roleName: '', matesText: '', night: null, reveal: null, peeking: false, pickPoison: false, god: null, godRoles: {}, seerLog: [] });
+      this.setData({ role: '', roleName: '', matesText: '', mateMap: {}, night: null, reveal: null, peeking: false, pickPoison: false, god: null, godRoles: {}, seerLog: [] });
       this._godKey = '';
     }
     // 游戏中还没拿到身份 → 拉一次（旁观者没有身份）
@@ -337,6 +338,16 @@ Page({
       if (myVote === this._pendingTarget) this._pendingTarget = null;   // 已确认
       else myVote = this._pendingTarget;                                 // 未确认,保持新目标
     }
+    // 狼队都选了但目标不一致 → 提示（到点以最后改选的为准）
+    const wv = (role === 'wolf' && night && !night.done && night.allVoted && night.votes) || [];
+    const wolfSplit = new Set(wv.map((v) => v.target)).size > 1;
+    if (wolfSplit !== this.data.wolfSplit) this.setData({ wolfSplit });
+    // 狼频道里有人选的是狼（队友或我自己）→ 提示「刀的是自己人」
+    const wolfNicks = new Set((this.data.players || []).filter((p) => this.data.mateMap[p.openid] || p.openid === this.data.openid).map((p) => p.nick));
+    const mateHits = (role === 'wolf' && night && !night.done && night.votes || [])
+      .filter((v) => v.target && wolfNicks.has(v.target)).map((v) => `${v.nick} 选的「${v.target}」是狼队友`);
+    const wolfMateWarn = mateHits.join('；');
+    if (wolfMateWarn !== this.data.wolfMateWarn) this.setData({ wolfMateWarn });
     const mp = (this.data.players || []).find((p) => p.openid === myVote);
     // 主持词所有人可见（内容只有流程和已公开的死讯/放逐，不含身份）
     const hostScript = (this.data.status === 'night' || this.data.status === 'day')
@@ -351,7 +362,11 @@ Page({
       const res = await app.callGame({ action: 'wolfRole', roomId: this.data.roomId });
       const r = res && res.result;
       if (r && r.ok) {
-        this.setData({ role: r.role, roleName: ROLE_NAMES[r.role] || r.role, roleText: ROLE_TEXT[r.role] || r.role, matesText: (r.mates || []).join('、') });
+        // 狼队友 openid：新云函数直接给 mateIds；旧的只给昵称，按昵称在玩家里对一下
+        const mateMap = {};
+        if (Array.isArray(r.mateIds)) r.mateIds.forEach((id) => { mateMap[id] = true; });
+        else (this.data.players || []).forEach((p) => { if ((r.mates || []).includes(p.nick)) mateMap[p.openid] = true; });
+        this.setData({ role: r.role, roleName: ROLE_NAMES[r.role] || r.role, roleText: ROLE_TEXT[r.role] || r.role, matesText: (r.mates || []).join('、'), mateMap });
         this._resolveRoleImg(r.role);
       }
     } catch (e) {}
@@ -372,8 +387,30 @@ Page({
       }
     } catch (e) {}
     this._fetchingNight = false;
+    this._noticeMateActs();
     this._deriveTips();
     this._maybeWolfTimer();
+  },
+
+  // 队友选/改了刀 → 顶部弹「队友 X 刀了「Y」」3 秒。第一次拿到夜晚数据只记底不弹；换一夜重新记
+  _noticeMateActs() {
+    const n = this.data.night;
+    if (this.data.role !== 'wolf' || !n || !n.votes) return;
+    const me = (this.data.players || []).find((p) => p.openid === this.data.openid);
+    const myNick = me ? me.nick : '';
+    const key = (this.data.round || 0) + '';
+    const cur = {};
+    n.votes.forEach((v) => { cur[v.nick] = v.target || ''; });
+    const prev = this._mateVotes;
+    this._mateVotes = cur;
+    if (!prev || this._mateVotesKey !== key) { this._mateVotesKey = key; return; }
+    const acts = n.votes
+      .filter((v) => v.nick !== myNick && v.target && prev[v.nick] !== v.target)
+      .map((v) => ({ id: Date.now() + v.nick, text: `🐺 队友 ${v.nick} ${prev[v.nick] ? '改刀' : '刀了'}「${v.target}」` }));
+    if (!acts.length) return;
+    this.setData({ mateActs: acts });
+    clearTimeout(this._mateActTimer);
+    this._mateActTimer = setTimeout(() => this.setData({ mateActs: [] }), 3000);
   },
 
   // 狼人选/改目标（可反复改）：点击立即本地高亮,请求后台跑
@@ -428,6 +465,16 @@ Page({
   },
 
   confirmKill() { this._killConfirm(); },
+  // 多狼倒计时中：不等读秒直接定刀。意见不一致时先确认一下（会按「最后改选」定）
+  confirmKillNow() {
+    if (!this.data.wolfSplit) { this._clearWolfTimer(); return this._killConfirm(); }
+    const lead = this.data.night && this.data.night.lead;
+    wx.showModal({
+      title: '狼队意见还不一致', content: lead ? `现在定刀会刀「${lead}」（以最后改选的为准），确定吗？` : '现在定刀会以最后改选的那一刀为准，确定吗？',
+      confirmText: '立即定刀', confirmColor: '#e0485f',
+      success: (r) => { if (r.confirm) { this._clearWolfTimer(); this._killConfirm(); } },
+    });
+  },
 
   // 白天投票弹框(对齐卧底/剧本杀)
   showVoteSheet() { this.setData({ showVote: true }); },
@@ -480,7 +527,15 @@ Page({
     const nick = e.currentTarget.dataset.nick;
     const mode = this.data.pickMode;
     this.setData({ showPick: false });
-    if (mode === 'kill') return this._wolfPick(openid);
+    if (mode === 'kill') {
+      if (!this.data.mateMap[openid]) return this._wolfPick(openid);
+      // 刀的是狼队友：先确认一下，免得手滑
+      return wx.showModal({
+        title: '⚠️ 这是你的狼队友', content: `「${nick}」是你的狼队友，确定要刀 TA 吗？`,
+        confirmText: '确定刀', confirmColor: '#e0485f', cancelText: '再想想',
+        success: (r) => { if (r.confirm) this._wolfPick(openid); },
+      });
+    }
     if (mode === 'check') return this._seerCheck({ openid, nick });
     if (mode === 'poison') return this._confirmAct(`对「${nick}」使用毒药？（毒药只有一瓶）`, 'wolfNightAct', { act: 'poison', target: openid }, '行动中');
   },
@@ -512,7 +567,7 @@ Page({
     } catch (e) {}
   },
 
-  // 双狼都选定 → 5 秒倒计时,期间改选(voteSig 变化)则重置;到点自动定刀
+  // 双狼都选定 → 20 秒倒计时,期间改选(voteSig 变化)则重置;到点自动定刀；也可点「立即定刀」不等读秒
   _maybeWolfTimer() {
     const n = this.data.night;
     if (this.data.role !== 'wolf' || !n || n.done || (n.wolfCount || 1) <= 1 || !n.allVoted) {
@@ -525,7 +580,7 @@ Page({
   },
   _startWolfTimer() {
     this._clearWolfTimer();
-    let left = 5;
+    let left = 20;
     this.setData({ killCountdown: left });
     this._wolfTimer = setInterval(() => {
       left -= 1;
@@ -580,14 +635,48 @@ Page({
     app.track('game_start', { game: 'wolf', players: (this.data.players || []).length });
   },
 
-  // ── 身份卡：点击翻转/盖回 ──
+  // ── 身份卡弹框（FLIP 动画，同卧底词卡）──
+  //   打开：大卡先摆在小卡的位置、同样大小 → 飞到屏幕中央放大 → 翻开
+  //   关闭：先翻回牌背 → 缩小飞回小卡的位置 → 收起弹框
   async toggleCard() {
-    if (this.data.peeking) return this.setData({ peeking: false });
-    if (this.data.role) return this.setData({ peeking: true });
-    await this._fetchRole();
-    if (this.data.role) this.setData({ peeking: true });
-    else wx.showToast({ title: '身份获取失败，再试一次', icon: 'none' });
+    if (this._peekBusy) return;
+    if (this.data.peeking) {
+      this._peekBusy = true;
+      this.setData({
+        peekOpen: false, peekShow: false,
+        peekStyle: this._peekFrom + 'transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1) 0.2s;',
+      });
+      setTimeout(() => { this._peekBusy = false; this.setData({ peeking: false }); }, 700);
+      return;
+    }
+    if (!this.data.role) {
+      await this._fetchRole();
+      if (!this.data.role) return wx.showToast({ title: '身份获取失败，再试一次', icon: 'none' });
+    }
+    this._peekBusy = true;
+    this._peekFrom = await this._smallCardTransform();
+    this.setData({ peeking: true, peekOpen: false, peekShow: false, peekStyle: this._peekFrom + 'transition: none;' });
+    setTimeout(() => {
+      this.setData({ peekShow: true, peekStyle: 'transform: none; transition: transform 0.4s cubic-bezier(0.25, 0.9, 0.3, 1);' });
+    }, 40);
+    setTimeout(() => { this._peekBusy = false; this.setData({ peekOpen: true }); }, 300);
   },
+  // 把居中大卡变到小卡位置的 transform（量不到就退化成原地缩小）
+  _smallCardTransform() {
+    return new Promise((resolve) => {
+      const fallback = 'transform: scale(0.55);';
+      let info;
+      try { info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync(); } catch (e) { return resolve(fallback); }
+      wx.createSelectorQuery().in(this).select('#roleCard').boundingClientRect((r) => {
+        if (!r || !r.width) return resolve(fallback);
+        const bigW = 480 * info.windowWidth / 750;
+        const dx = r.left + r.width / 2 - info.windowWidth / 2;
+        const dy = r.top + r.height / 2 - info.windowHeight / 2;
+        resolve(`transform: translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${(r.width / bigW).toFixed(3)});`);
+      }).exec();
+    });
+  },
+  noop() {},
 
   // ── 点头像：按当前阶段/角色分发 ──
 
@@ -678,7 +767,7 @@ Page({
     app.clearWolfSession();
     const action = isHost ? 'dissolve' : 'leave';
     await app.callGame({ action, roomId: this.data.roomId }).catch(() => {});
-    this.setData({ mode: 'lobby', roomId: '', role: '', roleName: '', matesText: '', night: null, reveal: null, peeking: false, pickPoison: false });
+    this.setData({ mode: 'lobby', roomId: '', role: '', roleName: '', matesText: '', mateMap: {}, night: null, reveal: null, peeking: false, pickPoison: false });
   },
 
   copyCode() {

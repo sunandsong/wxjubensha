@@ -459,7 +459,7 @@ exports.handle = async (event, realOpenid) => {
         await secrets.doc(event.roomId).set({ data: { words, spies, civilWord, spyWord, createdAt: db.serverDate() } });
         const players = room.players.map((p) => ({ ...p, out: false }));
         await rooms.doc(event.roomId).update({
-          data: { players, status: 'playing', round: 1, gameId: Date.now(), votes: _.set({}), voting: false, lastVote: _.remove() },
+          data: { players, status: 'playing', round: 1, gameId: Date.now(), votes: _.set({}), voting: false, lastVote: _.remove(), voteLog: _.set([]) },
         });
         return { ok: true };
       }
@@ -1059,6 +1059,7 @@ exports.handle = async (event, realOpenid) => {
         // 未分胜负：进下一轮，关闭投票（等房主再点「开启投票」）
         data = { players, votes: _.set({}), lastVote, voting: false, round: (room.round || 1) + 1 };
       }
+      data.voteLog = _.push(lastVote);   // 每一轮都留底（lastVote 只是最近一轮），玩家点开能翻每一轮谁投了谁
       await rooms.where({ _id: event.roomId, round: room.round, status: 'playing' }).update({ data });
       return { ok: true };
     }
@@ -1089,7 +1090,7 @@ exports.handle = async (event, realOpenid) => {
         const players = room.players.filter((p) => !p.bot)
           .map((p) => ({ ...p, ready: false, out: false, spectator: !!p.spectator && !p.lateJoin, lateJoin: false }));
         await rooms.doc(event.roomId).update({
-          data: { players, status: 'waiting', round: 0, reveal: _.remove(), announce: _.remove(), publicLog: _.remove(), nightVer: _.remove(), votes: _.set({}), voting: false, lastVote: _.remove() },
+          data: { players, status: 'waiting', round: 0, reveal: _.remove(), announce: _.remove(), publicLog: _.remove(), nightVer: _.remove(), votes: _.set({}), voting: false, lastVote: _.remove(), voteLog: _.remove() },
         });
         await secrets.doc(event.roomId).remove().catch(() => {});
         return { ok: true };

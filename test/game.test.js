@@ -191,6 +191,8 @@ async function normalSpyGame() {
   assert.strictEqual(bl.length, P.length, '每个投票的人都该有一条「谁投了谁」');
   assert.ok(bl.every((b) => b.from && b.to), '票的两头都该有昵称');
   assert.deepStrictEqual(r.votes, {}, '公布后本轮票应清空');
+  assert.ok(Array.isArray(r.voteLog) && r.voteLog.length === 1, '每一轮结果都该追加进 voteLog');
+  assert.deepStrictEqual(r.voteLog[0], r.lastVote, 'voteLog 最后一条就是 lastVote');
   assert.ok(!r.players.some((p) => p.bot), '正常局不该出现机器人');
   console.log('  ✅ 卧底正常局：全员发词、投票、公布、出局都正常');
 }

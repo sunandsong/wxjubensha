@@ -95,6 +95,7 @@ Page({
 
   async createRoom() {
     if (app.blockIfInRoom()) return;
+    if (!(await app.requireNick('建房'))) return;   // 默认昵称不许建房，先改名
     const nick = await this._getNick();
     let res;
     try {

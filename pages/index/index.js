@@ -271,7 +271,8 @@ Page({
 
   async createRoom(scriptId) {
     if (app.blockIfInRoom()) return;
-    const nick = (this.data.nick || '神秘玩家').slice(0, 8);
+    if (!(await app.requireNick('建房'))) return;   // 默认昵称不许建房，先改名
+    const nick = (wx.getStorageSync('nick') || this.data.nick || '神秘玩家').slice(0, 8);
     const avatar = this.data.avatar;
     const gender = this.data.gender;
     this.setData({ loading: true });

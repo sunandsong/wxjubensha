@@ -225,15 +225,16 @@ App({
     return this.callGame({ action: 'join', roomCode: String(s.roomCode), nick, avatar }).catch(() => {});
   },
 
-  // 点「准备」前：还是默认昵称就必须先改名。返回 true = 可以继续准备
-  requireNick() {
+  // 点「准备」/「创建房间」前：还是默认昵称就必须先改名。返回 true = 可以继续
+  // what：弹框里的动作名，默认「准备」；建房传「建房」
+  requireNick(what = '准备') {
     if (this.globalData.testUid || !this.isDefaultNick()) return Promise.resolve(true);
     return new Promise((resolve) => {
       wx.showModal({
-        title: '先起个昵称再准备',
+        title: '先起个昵称再' + what,
         editable: true,
         placeholderText: '最多 8 个字，让大家认得你',
-        confirmText: '准备',
+        confirmText: what,
         success: async (r) => {
           const nick = ((r.confirm && r.content) || '').trim().slice(0, 8);
           if (!nick) {

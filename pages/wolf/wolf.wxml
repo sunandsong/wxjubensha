@@ -48,7 +48,6 @@
     <block wx:if="{{status === 'waiting'}}">
       <view class="rm-script">狼人杀 🐺</view>
       <view class="codebox">
-        <view class="code-lab">房 间 号</view>
         <view class="code-big">{{roomCode}}</view>
       </view>
       <view class="rm-narr">人齐了，天黑请闭眼</view>
@@ -91,7 +90,6 @@
       </block>
       <block wx:elif="{{!isHost}}">
         <button hover-class="none" class="btn start-btn {{myReady ? 'btn-ghost' : ''}}" bindtap="toggleReady">{{myReady ? '已准备（点击取消）' : '准备好了'}}</button>
-        <view class="spec-link" bindtap="toggleSpectator">不想玩？改为旁观</view>
       </block>
       <button hover-class="none" class="btn btn-ghost" open-type="share">分享链接 · 邀请群友</button>
       <button hover-class="none" class="btn btn-ghost btn-slim" bindtap="leaveRoom">{{isHost ? '解散房间' : '退出房间'}}</button>
@@ -99,14 +97,14 @@
 
     <!-- 阶段卡：白天/黑夜大字 + 黑夜行动说明（终局只给房主留复制战报，不显示标题） -->
     <!-- 玩家：白天看「昨夜发生了什么」、夜里看「白天发生了什么」，有这两张卡就不显示阶段卡 -->
-    <view class="card phase-card {{status === 'day' ? 'p-day' : ''}}" wx:if="{{(status === 'night' && (isHost || iAmSpectator || !lastDay)) || (status === 'day' && (isHost || iAmSpectator || !lastNight)) || (status === 'finished' && isHost)}}">
+    <view class="card phase-card {{status === 'day' ? 'p-day' : ''}}" wx:if="{{(status === 'night' && (isHost || iAmSpectator || !lastDay)) || (status === 'day' && (isHost || iAmSpectator || !(lastNight || dayDone))) || (status === 'finished' && isHost)}}">
       <view class="ph-big" wx:if="{{status === 'night' || (status === 'day' && (isHost || iAmSpectator))}}">{{status === 'night' ? '🌙 第 ' + round + ' 夜 · 天黑请闭眼' : '☀️ 第 ' + round + ' 天 · 天亮请睁眼'}}</view>
       <view wx:if="{{status === 'finished' && isHost}}" class="copy-link copy-link-lone" bindtap="copyReport">📋 复制战报发到群里</view>
       <!-- 主持词全文：所有人可见（只有流程 + 已公开的死讯），复制发群只给上帝 -->
       <block wx:if="{{hostScript}}">
         <view class="ph-script"><view class="ps-line {{item.hl ? 'ps-will' : ''}}" wx:for="{{scriptLines}}" wx:key="i">{{item.t}}</view></view>
         <!-- 上帝白天：只有自己能看到的（不进主持词、不复制）——预言家验了谁、空刀原因 -->
-        <block wx:if="{{(isHost || iAmSpectator) && status === 'day' && lastNight && lastNight.full}}">
+        <block wx:if="{{(isHost || iAmSpectator) && status === 'day' && !dayDone && lastNight && lastNight.full}}">
           <view class="ph-secret" wx:if="{{lastNight.seerTarget}}">🔒 只有你能看到：预言家验了 {{lastNight.seerTarget}} → {{lastNight.seerIsWolf ? '狼人 🐺' : '好人 🙂'}}</view>
           <view class="ph-secret" wx:if="{{!lastNight.kill}}">🔒 空刀原因：{{emptyKillWhy}}</view>
         </block>
@@ -120,7 +118,7 @@
         <view class="ph-sub" wx:if="{{status === 'night'}}">对应角色在小程序里悄悄行动</view>
         <!-- 玩家的「讨论发言 · 投票」说明放到投票按钮的第二行 -->
                 <!-- 白天有「昨夜发生了什么」卡片时，记录入口挪到那张卡的右上角 -->
-        <view class="ph-log" wx:if="{{!iAmSpectator && !(status === 'day' && lastNight)}}" bindtap="showLog">📜</view>
+        <view class="ph-log" wx:if="{{!iAmSpectator && !(status === 'day' && (lastNight || dayDone))}}" bindtap="showLog">📜</view>
       </block>
     </view>
 
@@ -132,9 +130,18 @@
       <view class="hb-line hb-dim">🌙 现在是第 {{round}} 夜，对应角色在小程序里悄悄行动</view>
     </view>
 
+    <!-- 玩家白天：还没开启投票时，页面最上面提示（醒目） -->
+    <view class="day-wait" wx:if="{{!isHost && !iAmSpectator && status === 'day' && !dayVoting && !dayDone}}">🗣 轮流发言中 · 等主持人开启投票</view>
+    <!-- 投票结果已公布（还没天黑）：只回顾这件事，昨夜的内容去记录里看 -->
+    <view class="card hb-night" wx:if="{{!isHost && !iAmSpectator && status === 'day' && dayDone && dayOut}}">
+      <view class="hb-nt"><text>🗳 投票结果</text><text class="hb-log" bindtap="showLog">📜</text></view>
+      <view class="hb-line hb-dead">🪦 被放逐：{{dayOut.nick}}</view>
+      <view class="hb-line hb-will">请 {{dayOut.nick}} 发表遗言，说完上帝会宣布天黑</view>
+    </view>
+
     <!-- 天亮后：昨夜实况，所有人可见。上帝/旁观者看得到预言家验了谁，玩家只知道验没验 -->
     <!-- 上帝/旁观者不单独显示这张卡：内容已并进上面的主持词 -->
-    <view class="card hb-night" wx:if="{{status === 'day' && lastNight && !isHost && !iAmSpectator}}">
+    <view class="card hb-night" wx:if="{{status === 'day' && !dayDone && lastNight && !isHost && !iAmSpectator}}">
       <view class="hb-nt"><text>🌙 昨夜发生了什么</text><text class="hb-log" bindtap="showLog">📜</text></view>
       <block wx:if="{{lastNight.full}}">
         <view class="hb-line" wx:if="{{lastNight.kill}}">🔪 被刀：{{lastNight.kill}}{{lastNight.saved ? '（被女巫救了）' : ''}}</view>
@@ -242,10 +249,10 @@
       </view>
     </view>
 
-    <!-- 玩家白天：投票按钮（点开弹框选人,对齐卧底/剧本杀） -->
-    <button wx:if="{{!isHost && !iAmSpectator && status === 'day' && !myOut}}" hover-class="none" class="btn vote-open-btn" bindtap="showVoteSheet">
+    <!-- 玩家白天：先轮流发言，上帝开启投票后才出投票按钮（开启时自动弹出投票框） -->
+    <button wx:if="{{!isHost && !iAmSpectator && status === 'day' && !myOut && dayVoting && !dayDone}}" hover-class="none" class="btn vote-open-btn" bindtap="showVoteSheet">
       <view class="vo-main">🗳 投票放逐{{myDayVote ? '（已投,可改）' : ''}}</view>
-      <view class="vo-sub">讨论发言 · 点你要放逐的人投票（可改票）</view>
+      <view class="vo-sub">点你要放逐的人投票（可改票）</view>
     </button>
 
     <!-- 我的身份卡（玩家）：图腾卡背,长按翻开角色牌 -->
@@ -298,7 +305,9 @@
 
     <!-- 房主控制 -->
     <button wx:if="{{isHost && status === 'night'}}" hover-class="none" class="btn dawn-btn" bindtap="wolfDawn">🌅 宣布天亮（结算昨夜）</button>
-    <button wx:if="{{isHost && status === 'day'}}" hover-class="none" class="btn dusk-btn" bindtap="wolfDusk">🌙 宣布天黑（按票放逐）</button>
+    <button wx:if="{{isHost && status === 'day' && !dayVoting && !dayDone}}" hover-class="none" class="btn dusk-btn" bindtap="wolfVoteOpen">🗳 发言结束，开启投票</button>
+    <button wx:if="{{isHost && status === 'day' && dayVoting && !dayDone}}" hover-class="none" class="btn dusk-btn" bindtap="wolfDayResult">📢 公布投票结果</button>
+    <button wx:if="{{isHost && status === 'day' && dayDone}}" hover-class="none" class="btn dusk-btn" bindtap="wolfDusk">🌙 遗言结束，宣布天黑</button>
 
     <block wx:if="{{roomGone}}">
       <view class="center muted gone-tip">房主已解散房间，看完结果点「退出」</view>
@@ -355,6 +364,7 @@
   <!-- 白天投票弹框 -->
   <view class="mask" wx:if="{{showVote}}" bindtap="hideVoteSheet">
     <view class="modal" catchtap="">
+      <view class="vote-banner" wx:if="{{voteAuto}}">🗳 上帝开启投票啦</view>
       <view class="m-title">投出你要放逐的人</view>
       <view class="vt-list">
         <view class="vt-item {{item.openid === myDayVote ? 'picked' : ''}}"

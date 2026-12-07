@@ -97,6 +97,7 @@ async function wolfBotTakeover() {
   // 白天投票只等真人：机器人不投也能天黑
   if (room(db).status === 'day') {
     const humans = room(db).players.filter((p) => !p.bot && !p.out && p.openid !== H).map((p) => p.openid);
+    ok(await game.handle({ action: 'wolfVoteOpen', roomId: c.roomId }, H), '开启投票');
     for (const id of humans) ok(await game.handle({ action: 'wolfVote', roomId: c.roomId, target: humans[0] }, id), `${id} 投票`);
     const dusk = await game.handle({ action: 'wolfDusk', roomId: c.roomId }, H);
     assert.ok(dusk.ok, `❌ 机器人不投票导致天黑被卡住: ${dusk.msg}`);
@@ -234,8 +235,22 @@ async function normalWolfGame() {
   assert.ok(!r1.players.some((p) => p.bot), '正常局不该出现机器人');
 
   const alive = r1.players.filter((p) => !p.out && p.openid !== H).map((p) => p.openid);
+  // 天亮后先发言：没开启投票不能投
+  assert.ok(!(await game.handle({ action: 'wolfVote', roomId: c.roomId, target: wolves[0] }, alive[0])).ok, '❌ 上帝还没开启投票就能投');
+  ok(await game.handle({ action: 'wolfVoteOpen', roomId: c.roomId }, H), '开启投票');
   for (const id of alive) ok(await game.handle({ action: 'wolfVote', roomId: c.roomId, target: wolves[0] }, id), `${id} 投票`);
-  ok(await game.handle({ action: 'wolfDusk', roomId: c.roomId }, H), '宣布天黑');
+  // 新流程：先公布结果（留在白天发遗言），再宣布天黑
+  ok(await game.handle({ action: 'wolfDayResult', roomId: c.roomId }, H), '公布投票结果');
+  if (room(db).status === 'day') {
+    assert.strictEqual(room(db).dayDone, true, '❌ 公布后应标记白天已结束');
+    assert.ok(room(db).dayOut && room(db).dayOut.nick, '❌ 公布后应有放逐公告');
+    assert.ok(room(db).players.find((p) => p.openid === wolves[0]).out, '❌ 公布后被放逐的人应出局');
+    assert.ok(!(await game.handle({ action: 'wolfVote', roomId: c.roomId, target: alive[1] }, alive[0])).ok, '❌ 公布后还能投票');
+    assert.ok(!(await game.handle({ action: 'wolfDayResult', roomId: c.roomId }, H)).ok, '❌ 能重复公布');
+    ok(await game.handle({ action: 'wolfDusk', roomId: c.roomId }, H), '宣布天黑');
+    assert.strictEqual(room(db).announce.type, 'out', '❌ 入夜后应挂上白天放逐公告');
+    assert.ok(!room(db).dayDone && !room(db).dayOut, '❌ 入夜后应清掉白天结果');
+  }
   assert.ok(['night', 'finished'].includes(room(db).status), '天黑后应入夜或已分胜负');
   const pub = room(db).publicLog;
   assert.strictEqual(pub.length, 2, '一夜一天后公开记录应有 2 条');

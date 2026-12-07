@@ -46,6 +46,8 @@ Page({
     killCountdown: 0, myTargetNick: '', wolfSplit: false, wolfMateWarn: '', mateActs: [],   // mateActs：队友刚选/改的刀，顶部弹 3 秒   // 双狼定刀倒计时 / 我选的目标昵称
     seerLog: [],        // 预言家查验记录(本地持久,天亮后仍可回看)
     dayVotedMap: {},
+    dayVoting: false,   // 白天：上帝开启投票后才能投
+    dayDone: false, dayOut: null,   // 白天已公布结果 / 放逐公告 { nick, roleName }
     lastDay: null,      // 玩家夜里看：白天谁被放逐 { nick }（不带身份）
     roomGone: false,    // 结束后房主已解散：玩家停在结果页，自己点退出
     fx: null,           // 出局动画 { kind: kill/save/poison/out/peace, label, name, desc, avatar, me, parts }
@@ -63,10 +65,10 @@ Page({
   // 上帝白天点玩家头像：手动指定出局（平票时备用；平时用「宣布天黑」按票统计）
   // 注意：此方法曾被误放进 data{} 导致点头像无响应，必须保持在 Page 顶层
   onPlayerTap(e) {
-    if (!this.data.isHost || this.data.status !== 'day') return;
+    if (!this.data.isHost || this.data.status !== 'day' || this.data.dayDone) return;
     const d = e.currentTarget.dataset;
     if (d.out) return wx.showToast({ title: 'TA 已出局', icon: 'none' });
-    this._confirmAct(`直接让「${d.nick}」出局？（一般用「宣布天黑」按票统计）`, 'wolfDayOut', { target: d.openid }, '执行中');
+    this._confirmAct(`直接让「${d.nick}」出局？（一般用「公布投票结果」按票统计）`, 'wolfDayOut', { target: d.openid, stay: true }, '执行中');
   },
 
   watcher: null,
@@ -279,6 +281,9 @@ Page({
     this.setData({
       dayTally,
       dayVotedMap,
+      dayVoting: room.dayVoting !== false,   // 白天是否已开启投票（老房间没这字段按已开启）
+      dayDone: room.status === 'day' && room.dayDone === true,   // 白天已公布投票结果（等上帝宣布天黑）
+      dayOut: room.status === 'day' && room.dayDone ? (room.dayOut || null) : null,
       voteTargets: alivePs.filter((p) => p.openid !== this.data.openid),
       myDayVote: myVote,
       dayVoted,
@@ -328,17 +333,35 @@ Page({
       const gk = room.status + ':' + nv;
       if (gk !== this._godKey) { this._godKey = gk; this._fetchGod(); }
     }
+    this._maybeVotePop(room);
     this._maybeFx(room);
     this._deriveTips();
+  },
+
+  // 上帝开启投票 → 活着的玩家自动弹出投票框（每天只弹一次；进页面时已开启但没投的也弹）
+  _maybeVotePop(room) {
+    if (room.status !== 'day' || room.dayVoting !== true) return;
+    const key = `${room.gameId}:${room.round}`;
+    if (this._votePopKey === key) return;
+    this._votePopKey = key;
+    const d = this.data;
+    if (d.isHost || d.iAmSpectator || d.myOut || d.myDayVote) return;
+    this.setData({ showVote: true, voteAuto: true });
+    wx.vibrateShort && wx.vibrateShort({ type: 'medium' });
+  },
+  // 上帝：大家发言完，开启投票
+  wolfVoteOpen() {
+    this._confirmAct('大家都发言完了？开启投票后玩家就可以投票了。', 'wolfVoteOpen', {}, '开启中');
   },
 
   // ── 出局动画：天亮（被刀/被救/被毒/平安夜）、白天放逐，所有人都弹 ──
   // 每条公告每个身份只播一次（本地记住看过的 key）
   _maybeFx(room) {
-    const a = room.announce;
+    // 白天公布结果后（还没天黑）播放逐动画：用 dayOut；入夜后同一条会挂到 announce 上，key 一样不会重播
+    const a = room.status === 'day' && room.dayDone && room.dayOut ? room.dayOut : room.announce;
     // 只在公告还「当前有效」时播：天亮公告配白天、放逐公告配黑夜（结束页也播最后那条）
     const live = a && ((a.type === 'dawn' && (room.status === 'day' || room.status === 'finished'))
-      || (a.type === 'out' && (room.status === 'night' || room.status === 'finished')));
+      || (a.type === 'out' && (room.status === 'night' || room.status === 'finished' || (room.status === 'day' && room.dayDone))));
     const key = live ? `${room.roomId || this.data.roomId}:${room.gameId}:${a.round}:${a.type}` : '';
     if (!key || key === this._fxKey) return;
     // 每个身份记住自己看过的最后一条：重进页面 / 切换身份进来，没看过的照样补播，看过的不重播
@@ -585,8 +608,13 @@ Page({
     const dawn = (this.data.announceText || '').replace(/^☀️\s*天亮请睁眼——/, '').replace(/^☀️\s*/, '').replace(/^昨夜是?/, '');   // 去掉开头的「昨夜(是)」，免得「昨夜：昨夜是…」
     // 「怎么投票」是主持人的台词：上帝每天都保留（要念/复制发群）；
     // 玩家那边已经有「昨夜发生了什么」卡片就不再显示，否则只在第一天显示
-    const howTo = this.data.isHost || this.data.iAmSpectator || (!this.data.lastNight && (this.data.round || 1) <= 1) ? '大家轮流发言讨论，然后在小程序里投票，票最多的将被放逐。' : '';
+    const howTo = this.data.isHost || this.data.iAmSpectator || (!this.data.lastNight && (this.data.round || 1) <= 1) ? '大家轮流发言，发言完我会开启投票，票最多的将被放逐。' : '';
     // 上帝/旁观者：「昨夜发生了什么」并进主持词，一起复制发群。只写公开信息（预言家只说验没验，不说验了谁）
+    // 白天已公布投票结果：追加放逐 + 遗言（不带身份），发表遗言那行会高亮
+    const dOut = this.data.dayOut;
+    const outLine = dOut && dOut.nick ? `\n投票结果：${dOut.nick} 被放逐出村\n请 ${dOut.nick} 发表遗言。` : '';
+    // 公布结果后：只回顾最近一件事（投票结果），昨夜的内容去记录里看
+    if (outLine) return `${outLine.slice(1)}\n遗言结束后我会宣布天黑。`;
     const ln = this.data.lastNight;
     if ((this.data.isHost || this.data.iAmSpectator) && ln && ln.full) {
       const lines = [ln.kill ? `🔪 被刀：${ln.kill}${ln.saved ? '（被女巫救了）' : ''}` : '🔪 狼人空刀'];
@@ -594,9 +622,9 @@ Page({
       if (ln.poison) lines.push(`☠️ 女巫毒了 ${ln.poison}`);
       lines.push(ln.seerTarget || ln.seerChecked ? '🔮 预言家已查验了一名玩家的身份' : '🔮 预言家昨夜没有查验');
       lines.push(`🪦 倒牌：${(ln.deaths || []).length ? ln.deaths.join('、') : '平安夜'}`);
-      return `昨夜发生了什么：\n${lines.join('\n')}\n${willLine}${howTo}`.replace(/\n$/, '');
+      return `昨夜发生了什么：\n${lines.join('\n')}\n${willLine}${howTo}${outLine}`.replace(/\n$/, '');
     }
-    return `昨夜：${dawn || '平安夜，无人倒牌'}\n${willLine}${howTo}`.replace(/\n$/, '');
+    return `昨夜：${dawn || '平安夜，无人倒牌'}\n${willLine}${howTo}${outLine}`.replace(/\n$/, '');
   },
   // 复制主持词发群（复制时补回标题,群里粘贴更完整）
   copyHostScript() {
@@ -623,7 +651,7 @@ Page({
   },
 
   // 白天投票弹框(对齐卧底/剧本杀)
-  showVoteSheet() { this.setData({ showVote: true }); },
+  showVoteSheet() { this.setData({ showVote: true, voteAuto: false }); },
   hideVoteSheet() { this.setData({ showVote: false }); },
   async voteFor(e) {
     const target = e.currentTarget.dataset.openid;
@@ -704,11 +732,16 @@ Page({
     this._confirmAct('宣布天亮？结算昨夜死讯。', 'wolfForce', {}, '结算中');
   },
   // 上帝：宣布天黑（先本地校验是否全员投完票,不满足即时提示）
-  wolfDusk() {
-    const alive = (this.data.players || []).filter((p) => !p.out && !p.isHost).length;
+  // 上帝：投完票 → 公布结果（得票最高的出局，留在白天发表遗言）
+  wolfDayResult() {
+    const alive = (this.data.players || []).filter((p) => !p.out && !p.isHost && !p.bot).length;
     const left = alive - (this.data.dayVoted || 0);
     if (left > 0) return wx.showToast({ title: `还有 ${left} 人没投票，等大家投完`, icon: 'none' });
-    this._confirmAct('宣布天黑？按投票放逐得票最高的玩家。', 'wolfDusk', {}, '结算中');
+    this._confirmAct('公布投票结果？得票最高的玩家出局。', 'wolfDayResult', {}, '公布中');
+  },
+  // 上帝：公布结果、遗言说完 → 宣布天黑
+  wolfDusk() {
+    this._confirmAct('遗言说完了？宣布天黑进入下一夜。', 'wolfDusk', {}, '入夜中');
   },
   async _killConfirm() {
     try {

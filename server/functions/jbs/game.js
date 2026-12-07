@@ -675,7 +675,7 @@ exports.handle = async (event, realOpenid) => {
       let data;
       if (wolvesAlive === 0) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'good') };
       else if (wolvesAlive * 2 >= alive.length) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'wolf') };
-      else data = { players, status: 'day', announce, dayBallots: _.set({}) };
+      else data = { players, status: 'day', announce, dayBallots: _.set({}), dayVoting: false, dayDone: false, dayOut: _.remove() };   // 天亮先轮流发言，上帝开启投票后才能投
       data.publicLog = _.push(announce);   // 公开记录：每轮只记全场都该知道的（倒牌/放逐），玩家在房间里随时翻
       data.nightVer = _.inc(1);
       await rooms.where({ _id: roomId, status: 'night', round: room.round }).update({ data });
@@ -912,6 +912,7 @@ exports.handle = async (event, realOpenid) => {
       if (room.hostOpenid !== OPENID) return { ok: false, msg: '只有房主可以执行出局' };
       if (room.status !== 'day') return { ok: false, msg: '现在不是白天' };
       if (event.target === room.hostOpenid) return { ok: false, msg: '上帝不能出局' };
+      if (room.dayDone) return { ok: false, msg: '今天已经公布过结果了' };
       const t = (room.players || []).find((p) => p.openid === event.target);
       if (!t || t.out || t.spectator) return { ok: false, msg: '目标无效' };
       const sec = await secrets.doc(event.roomId).get().then((r) => r.data).catch(() => null);
@@ -927,8 +928,11 @@ exports.handle = async (event, realOpenid) => {
       let data;
       if (wolvesAlive === 0) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'good') };
       else if (wolvesAlive * 2 >= alive.length) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'wolf') };
-      else {
-        data = { players, status: 'night', round: room.round + 1, announce, dayBallots: _.set({}) };
+      else if (event.stay) {
+        // 新流程：先公布、留在白天（被放逐的人发表遗言），上帝再点「宣布天黑」
+        data = { players, dayDone: true, dayVoting: false, dayOut: announce };
+      } else {
+        data = { players, status: 'night', round: room.round + 1, announce, dayBallots: _.set({}), dayVoting: false };
         await secrets.doc(event.roomId).update({ data: { night: _.set({ wolfVotes: {} }) } });  // 重置夜晚
       }
       data.nightVer = _.inc(1);
@@ -939,10 +943,24 @@ exports.handle = async (event, realOpenid) => {
 
     // ── 狼人杀：房主提前揭晓（公开身份，结束本局）──
     // ── 狼人杀：白天玩家投票放逐（可改票）──
+    // ── 狼人杀：白天大家轮流发言完，上帝开启投票 ──
+    if (action === 'wolfVoteOpen') {
+      const room = await rooms.doc(event.roomId).get().then((r) => r.data).catch(() => null);
+      if (!room || room.gameType !== 'wolf') return { ok: false, msg: '房间不存在' };
+      if (room.hostOpenid !== OPENID) return { ok: false, msg: '只有上帝可以开启投票' };
+      if (room.status !== 'day') return { ok: false, msg: '现在不是白天' };
+      if (room.dayDone) return { ok: false, msg: '今天已经公布过结果了' };
+      await rooms.doc(event.roomId).update({ data: { dayVoting: true, nightVer: _.inc(1) } });
+      return { ok: true };
+    }
+
     if (action === 'wolfVote') {
       const room = await rooms.doc(event.roomId).get().then((r) => r.data).catch(() => null);
       if (!room || room.gameType !== 'wolf') return { ok: false, msg: '房间不存在' };
       if (room.status !== 'day') return { ok: false, msg: '现在不是投票时间' };
+      // 只认明确的 false：部署前就进入白天的房间没有这个字段，照旧能投
+      if (room.dayVoting === false) return { ok: false, msg: '大家还在发言，等上帝开启投票' };
+      if (room.dayDone) return { ok: false, msg: '投票已经结束了' };
       if (OPENID === room.hostOpenid) return { ok: false, msg: '上帝不参与投票' };
       const me = (room.players || []).find((p) => p.openid === OPENID);
       if (me && me.spectator) return { ok: false, msg: '旁观者不能投票' };
@@ -954,23 +972,35 @@ exports.handle = async (event, realOpenid) => {
     }
 
     // ── 狼人杀：上帝宣布天黑（按白天票数放逐最高票，平票需手动）──
-    if (action === 'wolfDusk') {
+    // ── 狼人杀：白天投完票 → 先公布结果（wolfDayResult，留在白天发遗言）→ 上帝再宣布天黑（wolfDusk）──
+    // 旧页面没有「公布结果」这一步，直接调 wolfDusk：照旧统计 + 入夜
+    if (action === 'wolfDusk' || action === 'wolfDayResult') {
       const room = await rooms.doc(event.roomId).get().then((r) => r.data).catch(() => null);
       if (!room || room.gameType !== 'wolf') return { ok: false, msg: '房间不存在' };
-      if (room.hostOpenid !== OPENID) return { ok: false, msg: '只有上帝可以宣布天黑' };
+      if (room.hostOpenid !== OPENID) return { ok: false, msg: '只有上帝可以操作' };
       if (room.status !== 'day') return { ok: false, msg: '现在不是白天' };
       const sec = await secrets.doc(event.roomId).get().then((r) => r.data).catch(() => null);
       if (!sec) return { ok: false, msg: '本局数据异常' };
+      if (room.dayDone) {
+        if (action === 'wolfDayResult') return { ok: false, msg: '已经公布过结果了' };
+        // 已公布 → 入夜：把白天的放逐公告挂到 announce 上（夜里玩家看「白天发生了什么」）
+        await secrets.doc(event.roomId).update({ data: { night: _.set({ wolfVotes: {} }) } });
+        await rooms.where({ _id: event.roomId, status: 'day', round: room.round }).update({ data: {
+          status: 'night', round: room.round + 1, announce: room.dayOut || _.remove(), dayOut: _.remove(),
+          dayDone: false, dayBallots: _.set({}), dayVoting: false, nightVer: _.inc(1),
+        } });
+        return { ok: true };
+      }
       // 必须所有存活玩家都投完票才能天黑
       const alivePlayers = wolfAliveOf(room).filter((p) => !p.bot);   // 机器人不投票
       const dv = room.dayBallots || {};
       const validVote = (v) => v && v.r === room.round && v.t;
       const notVoted = alivePlayers.filter((p) => !validVote(dv[p.openid]));
-      if (notVoted.length) return { ok: false, msg: `还有 ${notVoted.length} 人没投票，等大家投完再天黑` };
+      if (notVoted.length) return { ok: false, msg: `还有 ${notVoted.length} 人没投票，等大家投完` };
       const cnt = {};
       Object.values(dv).forEach((v) => { if (validVote(v)) cnt[v.t] = (cnt[v.t] || 0) + 1; });
       const ids = Object.keys(cnt);
-      if (!ids.length) return { ok: false, msg: '还没有人投票，等大家投完再天黑' };
+      if (!ids.length) return { ok: false, msg: '还没有人投票，等大家投完' };
       let max = 0; ids.forEach((tid) => { if (cnt[tid] > max) max = cnt[tid]; });
       const top = ids.filter((tid) => cnt[tid] === max);
       if (top.length > 1) return { ok: false, msg: '平票了，请让大家重投，或点头像手动指定出局' };
@@ -985,8 +1015,10 @@ exports.handle = async (event, realOpenid) => {
       let data;
       if (wolvesAlive === 0) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'good') };
       else if (wolvesAlive * 2 >= alive.length) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'wolf') };
-      else {
-        data = { players, status: 'night', round: room.round + 1, announce, dayBallots: _.set({}) };
+      else if (action === 'wolfDayResult') {
+        data = { players, dayDone: true, dayVoting: false, dayOut: announce };   // 留在白天：放逐动画 + 遗言
+      } else {
+        data = { players, status: 'night', round: room.round + 1, announce, dayBallots: _.set({}), dayVoting: false };
         await secrets.doc(event.roomId).update({ data: { night: _.set({ wolfVotes: {} }) } });
       }
       data.nightVer = _.inc(1);

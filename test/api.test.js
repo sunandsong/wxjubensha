@@ -305,10 +305,15 @@ async function wolfRoom() {
   const day1 = aliveIds();
   assert.ok(!(await call({ action: 'wolfDusk', roomId: c.roomId }, H)).ok, '没投完票不该能天黑');
   assert.ok(!(await call({ action: 'wolfDusk', roomId: c.roomId }, P[0])).ok, '非上帝不该能宣布天黑');
+  assert.ok(!(await call({ action: 'wolfVoteOpen', roomId: c.roomId }, day1[0])).ok, '❌ 玩家能开启投票');
+  assert.ok(!(await call({ action: 'wolfVote', roomId: c.roomId, target: day1[0] }, day1[1])).ok, '❌ 没开启投票就能投');
+  ok(await call({ action: 'wolfVoteOpen', roomId: c.roomId }, H), 'wolfVoteOpen');
   for (const id of day1) ok(await call({ action: 'wolfVote', roomId: c.roomId, target: day1[0] }, id), `${id} 投票`);
   assert.ok(!(await call({ action: 'wolfVote', roomId: c.roomId, target: day1[0] }, H)).ok, '上帝不该能投票');
-  ok(await call({ action: 'wolfDusk', roomId: c.roomId }, H), 'wolfDusk');
+  assert.ok(!(await call({ action: 'wolfDayResult', roomId: c.roomId }, day1[1])).ok, '❌ 玩家能公布投票结果');
+  ok(await call({ action: 'wolfDayResult', roomId: c.roomId }, H), 'wolfDayResult');
   assert.ok(db._store.rooms[c.roomId].players.find((p) => p.openid === day1[0]).out, '票选的人应出局');
+  if (db._store.rooms[c.roomId].status === 'day') ok(await call({ action: 'wolfDusk', roomId: c.roomId }, H), 'wolfDusk');
 
   // leave 收尾
   ok(await call({ action: 'leave', roomId: c.roomId }, liveIds()[0]), 'leave');
@@ -333,7 +338,7 @@ async function wolfRoom() {
     assert.strictEqual(r.st(), 'finished', '揭晓后应结束');
   }
 
-  console.log('  ✅ 狼人杀接口：wolfRole / wolfNightState / wolfGod / wolfNightAct / wolfForce / wolfVote / wolfDayOut / wolfDusk / wolfReveal');
+  console.log('  ✅ 狼人杀接口：wolfRole / wolfNightState / wolfGod / wolfNightAct / wolfForce / wolfVoteOpen / wolfVote / wolfDayResult / wolfDayOut / wolfDusk / wolfReveal');
 }
 
 // ── 6. 覆盖率：game.js 里的 action 必须一个不落 ──

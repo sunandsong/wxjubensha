@@ -77,8 +77,18 @@ async function fuzzWolf(seed) {
     } else if (r2.status === 'day') {
       const voters = r2.players.filter((p) => !p.out && !p.spectator && !p.bot && p.openid !== H);
       const targets = r2.players.filter((p) => !p.out && p.openid !== H);
+      await game.handle({ action: 'wolfVoteOpen', roomId: c.roomId }, H);   // 发言完，上帝开启投票
       for (const v of voters) {
         await game.handle({ action: 'wolfVote', roomId: c.roomId, target: targets[0].openid }, v.openid);
+      }
+      // 一半走新流程（先公布结果、留在白天，再宣布天黑），一半走旧页面的直接天黑
+      if (rnd() < 0.5) {
+        const res = await game.handle({ action: 'wolfDayResult', roomId: c.roomId }, H);
+        assert.ok(res.ok || !room(db) || room(db).status !== 'day',
+          `seed=${seed} step=${step} 公布结果卡住: ${res.msg}`);
+        if (room(db) && room(db).status === 'day') {
+          assert.ok(room(db).dayDone, `seed=${seed} step=${step} 公布后没标记白天结束`);
+        }
       }
       const dusk = await game.handle({ action: 'wolfDusk', roomId: c.roomId }, H);
       assert.ok(dusk.ok || !room(db) || room(db).status !== 'day',

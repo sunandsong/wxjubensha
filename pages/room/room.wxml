@@ -5,7 +5,6 @@
 
   <!-- 房间号大字 -->
   <view class="codebox">
-    <view class="code-lab">房 间 号</view>
     <view class="code-big">{{roomCode}}</view>
   </view>
   <view class="rm-narr">人齐了，故事就开始</view>
@@ -53,7 +52,6 @@
     <button hover-class="none" wx:if="{{!iAmSpectator}}" class="btn start-btn {{myReady ? 'btn-ghost' : ''}}" bindtap="toggleReady">{{myReady ? '已准备（点击取消）' : '准备好了'}}</button>
     <view class="muted center rm-count">{{iAmSpectator ? '👀 你在旁观，等主持人开始…' : (myReady ? '已准备，等所有人准备好主持人就开始' : '点「准备好了」，全员准备后主持人才能开始')}}</view>
     <button hover-class="none" wx:if="{{iAmSpectator}}" class="btn start-btn" bindtap="toggleSpectator">上桌参与</button>
-    <view wx:else class="spec-link" bindtap="toggleSpectator">不想玩？改为旁观</view>
     <button hover-class="none" class="btn btn-ghost btn-slim" bindtap="leaveRoom">退出房间</button>
   </block>
 </view>

@@ -104,7 +104,7 @@
       <view wx:if="{{status === 'finished' && isHost}}" class="copy-link copy-link-lone" bindtap="copyReport">📋 复制战报发到群里</view>
       <!-- 主持词全文：所有人可见（只有流程 + 已公开的死讯），复制发群只给上帝 -->
       <block wx:if="{{hostScript}}">
-        <view class="ph-script">{{hostScript}}</view>
+        <view class="ph-script"><view class="ps-line {{item.hl ? 'ps-will' : ''}}" wx:for="{{scriptLines}}" wx:key="i">{{item.t}}</view></view>
         <!-- 上帝白天：只有自己能看到的（不进主持词、不复制）——预言家验了谁、空刀原因 -->
         <block wx:if="{{(isHost || iAmSpectator) && status === 'day' && lastNight && lastNight.full}}">
           <view class="ph-secret" wx:if="{{lastNight.seerTarget}}">🔒 只有你能看到：预言家验了 {{lastNight.seerTarget}} → {{lastNight.seerIsWolf ? '狼人 🐺' : '好人 🙂'}}</view>
@@ -153,11 +153,8 @@
       <view class="hb-line hb-dead">🪦 倒牌：{{lastNight.deaths.length ? lastNight.deaths : '平安夜'}}</view>
     </view>
 
-    <!-- 主持台（夜里）：上帝/旁观者看实况（刀谁/验谁/用药）；玩家只看各角色行动完没有，不带人名 -->
-    <view class="card host-board" wx:if="{{status === 'night' && (isHost || iAmSpectator || (night && night.progress))}}">
-      <view class="hb-head" wx:if="{{isHost || iAmSpectator}}">
-        <text class="sec-title">{{iAmSpectator ? '👀 上帝视角（只有旁观者能看到）' : '🎬 主持台（只有你能看到）'}}</text>
-      </view>
+    <!-- 主持台（夜里）：上帝/旁观者看实况（刀谁/验谁/用药）；已出局的玩家只看各角色行动完没有，不带人名；活着的玩家不显示 -->
+    <view class="card host-board" wx:if="{{status === 'night' && (isHost || iAmSpectator || (myOut && night && night.progress))}}">
       <block wx:if="{{!isHost && !iAmSpectator}}">
         <view class="hb-line">🐺 狼人：{{night.progress.wolf ? '已行动 ✓' : '行动中…'}}</view>
         <view class="hb-line">🔮 预言家：{{night.progress.seer ? '已行动 ✓' : '行动中…'}}</view>
@@ -172,6 +169,56 @@
       </block>
       <view class="hb-line hb-dim" wx:else>加载中…</view>
     </view>
+
+    <!-- 夜晚：角色面板 -->
+    <block wx:if="{{status === 'night' && !myOut && night}}">
+      <!-- 狼人频道 -->
+      <view class="card" wx:if="{{role === 'wolf'}}">
+        <view class="sec-title">狼人频道 🐺</view>
+        <view class="board-line" wx:for="{{night.votes}}" wx:key="nick">{{item.nick}} → {{item.target || '还没选'}}</view>
+        <view class="muted night-wait" wx:if="{{night.done}}">刀口已定{{night.kill ? '：' + night.kill : ''}}，等待天亮…</view>
+        <block wx:else>
+          <!-- 只有一匹狼：选了就直接定刀（弹框确认一次），不能改；多匹狼：可以改，倒计时到点定刀 -->
+          <button class="btn" bindtap="openKillPick">{{myTargetNick && night.wolfCount > 1 ? '改目标（现选：' + myTargetNick + '）' : '🔪 选择今晚要刀的人'}}</button>
+          <!-- 刀自己人 / 意见不一致的提示：悬浮在屏幕顶部（见页面底部 wolf-float） -->
+          <!-- 定刀倒计时：数字悬浮在屏幕顶部（wolf-float），这里只留「立即定刀」按钮 -->
+          <view class="kill-cd" wx:if="{{killCountdown > 0}}">
+            <button class="btn kill-confirm cd-now" bindtap="confirmKillNow">不等了，立即定刀{{wolfSplit ? (night.lead ? '「' + night.lead + '」' : '') : '「' + myTargetNick + '」'}}</button>
+          </view>
+          <view class="muted center wolf-hint" wx:elif="{{night.wolfCount > 1 && myTargetNick}}">已选，等狼队友一起选定</view>
+        </block>
+      </view>
+
+      <!-- 预言家:夜晚操作 + 查验记录 -->
+      <view class="card" wx:if="{{role === 'seer'}}">
+        <view class="sec-title">预言家 🔮</view>
+        <!-- 查验记录放在查验按钮上面（只有自己能看到） -->
+        <view class="seer-log" wx:if="{{seerLog.length}}">
+          <view class="board-line" wx:for="{{seerLog}}" wx:key="round">第 {{item.round}} 夜：{{item.nick}} — <text class="{{item.isWolf ? 'chk-wolf' : 'chk-good'}}">{{item.isWolf ? '狼人 🐺' : '好人 🙂'}}</text></view>
+        </view>
+        <button class="btn" wx:if="{{!night.done}}" bindtap="openCheckPick">🔮 查验一名玩家（每晚一次）</button>
+        <view class="muted night-wait" wx:else>今晚已查验，等待天亮…</view>
+      </view>
+
+      <!-- 女巫 -->
+      <view class="card" wx:if="{{role === 'witch'}}">
+        <view class="sec-title">女巫的药 🧪</view>
+        <block wx:if="{{!night.unlocked}}">
+          <view class="muted night-wait">狼人还没动手，稍等…</view>
+        </block>
+        <block wx:elif="{{!night.done}}">
+          <view class="board-line">{{night.killId ? '☠️ 今晚「' + night.killNick + '」被刀' : '今晚是空刀，无人被害'}}</view>
+          <button class="btn witch-btn" wx:if="{{night.canSave}}" bindtap="witchSave">💊 用解药救 {{night.killNick}}</button>
+          <!-- 用毒药 / 不用药 并排一行 -->
+          <view class="witch-row">
+            <button class="btn btn-ghost witch-btn" wx:if="{{night.canPoison}}" bindtap="openPoisonPick">☠️ 用毒药</button>
+            <button class="btn btn-ghost witch-btn" bindtap="witchSkip">🌙 不用药</button>
+          </view>
+        </block>
+        <view class="muted night-wait" wx:else>{{night.saved ? '💊 你救了「' + night.saved + '」，' : ''}}{{night.poison ? '☠️ 你毒了「' + night.poison + '」，' : ''}}{{(!night.saved && !night.poison) ? '今晚没用药，' : ''}}等待天亮…</view>
+      </view>
+
+    </block>
 
     <!-- 对局中的玩家网格：所有人可见（票数 / 出局）。上帝、旁观者看全员身份；玩家谁的身份都看不到（死了也不公开），自己显示「我」/「我·身份」 -->
     <view class="card" wx:if="{{status !== 'waiting' && (status !== 'finished' || isHost || iAmSpectator)}}">
@@ -220,54 +267,12 @@
       </view>
     </view>
 
-    <!-- 预言家查验记录:常驻,天亮后仍可回看 -->
-    <view class="card" wx:if="{{role === 'seer' && status !== 'waiting' && seerLog.length}}">
+    <!-- 预言家查验记录:常驻,天亮后仍可回看（夜里活着时已并进上面的预言家卡，这里不重复） -->
+    <view class="card" wx:if="{{role === 'seer' && status !== 'waiting' && seerLog.length && !(status === 'night' && !myOut && night)}}">
       <view class="sec-title">🔮 查验记录（只有你能看到）</view>
       <view class="board-line" wx:for="{{seerLog}}" wx:key="round">第 {{item.round}} 夜：{{item.nick}} — <text class="{{item.isWolf ? 'chk-wolf' : 'chk-good'}}">{{item.isWolf ? '狼人 🐺' : '好人 🙂'}}</text></view>
     </view>
 
-    <!-- 夜晚：角色面板 -->
-    <block wx:if="{{status === 'night' && !myOut && night}}">
-      <!-- 狼人频道 -->
-      <view class="card" wx:if="{{role === 'wolf'}}">
-        <view class="sec-title">狼人频道 🐺</view>
-        <view class="board-line" wx:for="{{night.votes}}" wx:key="nick">{{item.nick}} → {{item.target || '还没选'}}</view>
-        <view class="muted night-wait" wx:if="{{night.done}}">刀口已定{{night.kill ? '：' + night.kill : ''}}，等待天亮…</view>
-        <block wx:else>
-          <button class="btn" bindtap="openKillPick">{{myTargetNick ? '改目标（现选：' + myTargetNick + '）' : '🔪 选择今晚要刀的人'}}</button>
-          <button class="btn kill-confirm" wx:if="{{night.wolfCount <= 1 && myTargetNick}}" bindtap="confirmKill">确认刀「{{myTargetNick}}」</button>
-          <!-- 刀自己人 / 意见不一致的提示：悬浮在屏幕顶部（见页面底部 wolf-float） -->
-          <!-- 定刀倒计时：数字悬浮在屏幕顶部（wolf-float），这里只留「立即定刀」按钮 -->
-          <view class="kill-cd" wx:if="{{killCountdown > 0}}">
-            <button class="btn kill-confirm cd-now" bindtap="confirmKillNow">不等了，立即定刀{{wolfSplit ? (night.lead ? '「' + night.lead + '」' : '') : '「' + myTargetNick + '」'}}</button>
-          </view>
-          <view class="muted center wolf-hint" wx:elif="{{night.wolfCount > 1 && myTargetNick}}">已选，等狼队友一起选定</view>
-        </block>
-      </view>
-
-      <!-- 预言家:夜晚操作提示(记录见下方常驻卡) -->
-      <view class="card" wx:if="{{role === 'seer'}}">
-        <view class="sec-title">预言家 🔮</view>
-        <button class="btn" wx:if="{{!night.done}}" bindtap="openCheckPick">🔮 查验一名玩家（每晚一次）</button>
-        <view class="muted night-wait" wx:else>今晚已查验，等待天亮…</view>
-      </view>
-
-      <!-- 女巫 -->
-      <view class="card" wx:if="{{role === 'witch'}}">
-        <view class="sec-title">女巫的药 🧪</view>
-        <block wx:if="{{!night.unlocked}}">
-          <view class="muted night-wait">狼人还没动手，稍等…</view>
-        </block>
-        <block wx:elif="{{!night.done}}">
-          <view class="board-line">{{night.killId ? '☠️ 今晚「' + night.killNick + '」被刀' : '今晚是空刀，无人被害'}}</view>
-          <button class="btn witch-btn" wx:if="{{night.canSave}}" bindtap="witchSave">💊 用解药救 {{night.killNick}}</button>
-          <button class="btn btn-ghost witch-btn" wx:if="{{night.canPoison}}" bindtap="openPoisonPick">☠️ 用毒药（选一名玩家）</button>
-          <button class="btn btn-ghost witch-btn" bindtap="witchSkip">🌙 不用药</button>
-        </block>
-        <view class="muted night-wait" wx:else>{{night.saved ? '💊 你救了「' + night.saved + '」，' : ''}}{{night.poison ? '☠️ 你毒了「' + night.poison + '」，' : ''}}{{(!night.saved && !night.poison) ? '今晚没用药，' : ''}}等待天亮…</view>
-      </view>
-
-    </block>
 
     <!-- 出局的人 -->
     <view class="card" wx:if="{{status !== 'waiting' && status !== 'finished' && myOut}}">
@@ -295,7 +300,11 @@
     <button wx:if="{{isHost && status === 'night'}}" hover-class="none" class="btn dawn-btn" bindtap="wolfDawn">🌅 宣布天亮（结算昨夜）</button>
     <button wx:if="{{isHost && status === 'day'}}" hover-class="none" class="btn dusk-btn" bindtap="wolfDusk">🌙 宣布天黑（按票放逐）</button>
 
-    <button wx:if="{{status !== 'waiting'}}" hover-class="none" class="btn btn-ghost btn-slim" bindtap="leaveRoom">{{isHost ? '解散房间' : '退出房间'}}</button>
+    <block wx:if="{{roomGone}}">
+      <view class="center muted gone-tip">房主已解散房间，看完结果点「退出」</view>
+      <button hover-class="none" class="btn btn-slim" bindtap="exitGone">退出</button>
+    </block>
+    <button wx:elif="{{status !== 'waiting'}}" hover-class="none" class="btn btn-ghost btn-slim" bindtap="leaveRoom">{{isHost ? '解散房间' : '退出房间'}}</button>
   </block>
 
   <!-- 对局记录弹框(每天/每夜) -->
@@ -328,14 +337,14 @@
     <view class="modal" catchtap="">
       <view class="m-title">{{pickTitle}}</view>
       <view class="vt-list">
-        <view class="vt-item {{pickMode === 'kill' && item.openid === myTarget ? 'picked' : ''}}"
+        <view class="vt-item {{pickMode === 'kill' && item.openid === myTarget ? 'picked' : ''}} {{pickMode === 'poison' && night && item.openid === night.killId ? 'vt-dim' : ''}}"
           wx:for="{{voteTargets}}" wx:key="openid"
           data-openid="{{item.openid}}" data-nick="{{item.nick}}" bindtap="onPick">
           <view class="vt-avatar">
             <image wx:if="{{item.avatar}}" class="vt-img" src="{{item.avatar}}" mode="aspectFill" />
             <block wx:else>{{item.nick[0]}}</block>
           </view>
-          <view class="vt-nick">{{item.nick}}<text class="vt-mate" wx:if="{{pickMode === 'kill' && mateMap[item.openid]}}">🐺队友</text></view>
+          <view class="vt-nick">{{item.nick}}<text class="vt-mate" wx:if="{{pickMode === 'kill' && mateMap[item.openid]}}">🐺队友</text><text class="vt-mate vt-killed" wx:if="{{pickMode === 'poison' && night && item.openid === night.killId}}">🔪今晚被刀</text></view>
           <view class="vt-check" wx:if="{{pickMode === 'kill' && item.openid === myTarget}}">✓ 现选</view>
         </view>
       </view>

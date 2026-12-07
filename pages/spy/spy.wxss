@@ -378,3 +378,68 @@
 .res-line + .res-ballot { margin-top: 22rpx; }
 .done-close { margin-top: 30rpx; font-size: 22rpx; color: rgba(255,255,255,0.35); }
 .held-tip { margin: 24rpx 0 4rpx; text-align: center; font-size: 27rpx; font-weight: 600; color: #ffce54; }
+/* 投票中：头像左上角得票数（右上角是已投 ✓） */
+.votebadge { position: absolute; left: -4rpx; top: -10rpx; z-index: 4; padding: 2rpx 10rpx; border-radius: 999rpx;
+  font-size: 18rpx; font-weight: 800; color: #fff; background: #ff4f6d; box-shadow: 0 2rpx 8rpx rgba(0,0,0,0.5);
+  animation: vbPop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes vbPop { from { transform: scale(0.3); } to { transform: scale(1); } }
+/* 我的身份卡（同狼人杀）：标题行 + 130×184 小卡；弹出的大卡不变，动画按实测尺寸对齐 */
+.my-id-card { text-align: center; padding-top: 1.2vh; padding-bottom: 1.2vh; }
+.my-id-card .sec-title { text-align: left; }
+.id-title { display: flex; align-items: center; line-height: 1.4; font-size: 1.6vh; }
+.id-owner-av { display: block; width: 1.6vh; height: 1.6vh; margin-left: 10rpx; border-radius: 50%; overflow: hidden; flex-shrink: 0; }
+.id-owner-ph { line-height: 1.6vh; text-align: center; font-size: 1vh; color: #fff; background: linear-gradient(135deg, #7b5cff, #c44dff); }
+.id-owner-nick { margin-left: 8rpx; font-size: 1.6vh; line-height: 1.4; font-weight: 400; color: #cfc6e4; }
+#wordCard.idcard { width: 130rpx; height: 184rpx; margin: 12rpx auto 4rpx; }
+#wordCard .id-hint { bottom: 10rpx; font-size: 17rpx; letter-spacing: 2rpx; }
+/* 去掉「第 N 轮」后：提示行左对齐、不留标题字号的行高 */
+.pg-notitle { font-size: 26rpx; line-height: 1.6; }
+.pg-notitle .pg-wait { margin-left: 0; }
+.pg-notitle .pg-wait + .pg-result { margin-left: 14rpx; }
+.pg-notitle > .pg-result:first-child { margin-left: 0; }
+/* 主持词里的描述顺序：醒目块 */
+.ps-order { margin: 10rpx 0 12rpx; padding: 16rpx 20rpx; border-radius: 16rpx; white-space: normal;
+  background: linear-gradient(135deg, rgba(255,206,84,0.18), rgba(196,77,255,0.12)); border: 1rpx solid rgba(255,206,84,0.5); }
+.pso-label { font-size: 23rpx; font-weight: 700; color: #ffce54; letter-spacing: 2rpx; }
+.pso-names { margin-top: 8rpx; line-height: 2; }
+.pso-name { display: inline-block; padding: 2rpx 16rpx; border-radius: 999rpx; font-size: 28rpx; font-weight: 800; color: #fff;
+  background: rgba(255,255,255,0.12); }
+.pso-arrow { margin: 0 10rpx; font-size: 24rpx; font-weight: 700; color: #ffce54; }
+/* 投票中提示卡（替代主持词） */
+.vote-tip-card { border: 1rpx solid rgba(196,77,255,0.5); }
+.vtc-title { display: flex; align-items: center; justify-content: space-between; font-size: 30rpx; font-weight: 800; color: #fff; }
+.vtc-count { font-size: 24rpx; font-weight: 700; color: #ffce54; }
+.vtc-bar { margin-top: 14rpx; height: 10rpx; border-radius: 999rpx; background: rgba(255,255,255,0.1); overflow: hidden; }
+.vtc-fill { height: 100%; border-radius: 999rpx; background: linear-gradient(90deg, #7b5cff, #c44dff); transition: width 0.4s ease; }
+.vtc-sub { margin-top: 14rpx; font-size: 25rpx; line-height: 1.6; color: #cfc6e4; }
+.vtc-todo { color: #ffce54; font-weight: 700; }
+.ps-vote { margin: 4rpx 0 10rpx; padding: 14rpx 20rpx; border-radius: 16rpx; white-space: normal;
+  font-size: 27rpx; font-weight: 800; color: #fff; background: rgba(255,79,109,0.16); border: 1rpx solid rgba(255,79,109,0.55); }
+.ps-vote { display: flex; align-items: center; justify-content: space-between; }
+.ps-vote-more { flex-shrink: 0; margin-left: 16rpx; font-size: 22rpx; font-weight: 600; color: #ffb3c0; }
+.id-tag.id-me { color: #fff; background: #3fae6a; }
+/* 顺序胶囊：头像 + 昵称，自己高亮带「我」 */
+.pso-names { display: flex; flex-wrap: wrap; align-items: center; row-gap: 12rpx; }
+.pso-name { display: inline-flex; align-items: center; padding: 4rpx 16rpx 4rpx 4rpx; }
+.pso-av { width: 44rpx; height: 44rpx; border-radius: 50%; margin-right: 10rpx; flex-shrink: 0; }
+.pso-ph { line-height: 44rpx; text-align: center; font-size: 22rpx; color: #fff; background: linear-gradient(135deg, #7b5cff, #c44dff); }
+.pso-me { background: rgba(63,174,106,0.35); box-shadow: 0 0 0 2rpx #3fae6a; }
+.pso-metag { margin-left: 8rpx; padding: 0 8rpx; border-radius: 6rpx; font-size: 18rpx; font-weight: 700; color: #fff; background: #3fae6a; }
+/* 投票明细：头像 → 头像 */
+.bl-row { display: flex; align-items: center; }
+.bl-who { display: flex; align-items: center; flex: 1; min-width: 0; }
+.bl-av { width: 48rpx; height: 48rpx; border-radius: 50%; margin-right: 12rpx; flex-shrink: 0; }
+.bl-ph { line-height: 48rpx; text-align: center; font-size: 22rpx; color: #fff; background: linear-gradient(135deg, #7b5cff, #c44dff); }
+.bl-arrow { flex-shrink: 0; margin: 0 16rpx; color: #ffce54; font-weight: 700; }
+.bl-me { color: #7ee2a8; font-weight: 700; }
+.min-tip { margin-top: 14rpx; font-size: 24rpx; color: #b3a6cc; }
+/* 等待房间：本局卧底人数 */
+.spy-count { display: flex; align-items: center; justify-content: center; margin: 1.2vh 0 calc(1.6vh + 10rpx); }   /* 下边多 10rpx：抵掉头像上方「主持人」角标凸出的部分，看着上下等距 */
+.sc-lab { font-size: 24rpx; color: #b3a6cc; margin-right: 16rpx; }
+.sc-opt { margin: 0 8rpx; padding: 6rpx 26rpx; border-radius: 999rpx; font-size: 25rpx; font-weight: 700; color: #cfc6e4;
+  border: 1rpx solid rgba(255,255,255,0.2); }
+.sc-opt.on { color: #fff; background: linear-gradient(90deg, #7b5cff, #c44dff); border-color: transparent; }
+.sc-ro { font-size: 25rpx; color: #cfc6e4; }
+.sc-n { margin: 0 6rpx; font-size: 32rpx; font-weight: 900; color: #ffce54; }
+/* 2 卧底人不够的提示：往上贴住「本局卧底」，下边留同样的距离 */
+.spy-count-tip { text-align: center; font-size: 22rpx; color: #ffce54; margin: -1.2vh 0 calc(1.6vh + 10rpx); }

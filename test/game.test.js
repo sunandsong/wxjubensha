@@ -45,16 +45,20 @@ async function spyBotTakeover() {
   assert.ok(room(db), '❌ 房间被删掉了');
   const gone = room(db).players.find((p) => p.openid === quitter);
   assert.strictEqual(gone && gone.bot, true, '退出者应标记为机器人托管');
+  assert.strictEqual(gone && gone.out, true, '❌ 卧底里托管应等于出局');
 
-  // 开投票 → 剩下的真人投票（主持人不投）→ 主持人公布，机器人不投不该卡住
+  // 开投票 → 剩下的真人投票（主持人不投）→ 主持人公布，托管的人不投、也不能被投
   ok(await game.handle({ action: 'spyVoteOpen', roomId: c.roomId }, H), '开启投票');
   const voters = P.filter((id) => id !== quitter);
+  const bad = await game.handle({ action: 'spyVote', roomId: c.roomId, target: quitter }, voters[0]);
+  assert.ok(!bad.ok, '❌ 托管（已出局）的人还能被投');
   for (const id of voters) {
-    ok(await game.handle({ action: 'spyVote', roomId: c.roomId, target: quitter }, id), `${id} 投票`);
+    const t = id === voters[0] ? voters[1] : voters[0];
+    ok(await game.handle({ action: 'spyVote', roomId: c.roomId, target: t }, id), `${id} 投票`);
   }
   const rev = await game.handle({ action: 'spyReveal', roomId: c.roomId }, H);
   assert.ok(rev.ok, `❌ 机器人不投票导致公布被卡住: ${rev.msg}`);
-  console.log('  ✅ 卧底：退出转托管、不解散、公布不被机器人卡住');
+  console.log('  ✅ 卧底：退出 = 出局（不能被投）、不解散、公布不被卡住');
 }
 
 // ── 狼人杀：6 人开局，狼中途退出，上帝宣布天亮 ──
@@ -217,6 +221,8 @@ async function normalWolfGame() {
   for (const w of wolves) ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'kill', target: prey }, w), `${w} 选刀`);
   ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'killConfirm' }, wolves[0]), '确认刀');
   ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'check', target: wolves[0] }, seer), '预言家查验');
+  const pz = await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'poison', target: prey }, witch);
+  assert.ok(!pz.ok, '❌ 被刀的人还能被女巫毒');
   ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'skip' }, witch), '女巫跳过');
   ok(await game.handle({ action: 'wolfForce', roomId: c.roomId }, H), '宣布天亮');
 

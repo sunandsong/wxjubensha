@@ -11,12 +11,13 @@ const CARDF_FID = GBASE + '/spy_card_front.jpg';   // 卡面（词压在上面�
 Page({
   data: {
     mode: 'lobby',      // lobby=大厅 | room=已在房间
-    spyCountSel: 1,     // 建房选项：卧底人数
     showJoin: false,    // 加入弹框
     joinSpec: false,    // 加入弹框里勾了「只旁观」
     resumeId: '', resumeCode: '',   // 有未退出的房间时，大厅显示回去横幅
     joinInput: '',
     // 房间态（来自 watch）
+    spyCountSel: 1,     // 建房选项：几个卧底
+    roomSpyCount: 1,    // 当前房间几个卧底（等待中主持人可改）
     roomId: '', roomCode: '', openid: '',
     status: 'waiting', players: [], round: 0,
     isHost: false, myReady: false, readyCount: 0, needReady: 0, canStart: false,
@@ -40,6 +41,7 @@ Page({
     voteTargets: [],      // 弹框里可投的人（存活且不是自己）
     myVoteNick: '',       // 我投的人昵称
     hostScript: '',       // 房主主持词（含每轮随机描述顺序）
+    scriptLines: [],      // 主持词按行 { t } / 顺序行 { order, label, names }
     // 我的词
     word: '', wdSize: 60, peeking: false, peekOpen: false, peekShow: false, peekStyle: '',
     starting: false,
@@ -88,7 +90,6 @@ Page({
   onUnload() { this._closeWatch(); clearTimeout(this._outTimer); },
 
   // ── 大厅 ──
-  pickSpyCount(e) { this.setData({ spyCountSel: Number(e.currentTarget.dataset.n) }); },
 
   // 昵称：优先用资料页存的，没有就弹框补一个
   // 不再弹框要名字：有昵称直接用；没有就发个代号并记住（资料页随时可改）
@@ -101,6 +102,20 @@ Page({
     return Promise.resolve(nick);
   },
 
+  pickSpyCount(e) { this.setData({ spyCountSel: Number(e.currentTarget.dataset.n) }); },
+  // 等待房间：主持人改卧底人数
+  async setRoomSpyCount(e) {
+    const n = Number(e.currentTarget.dataset.n);
+    if (!this.data.isHost || n === this.data.roomSpyCount) return;
+    const prev = this.data.roomSpyCount;
+    this.setData({ roomSpyCount: n });   // 先亮，失败回滚
+    try {
+      const res = await app.callGame({ action: 'spySetCount', roomId: this.data.roomId, spyCount: n });
+      const r = res && res.result;
+      if (!r || !r.ok) { this.setData({ roomSpyCount: prev }); return wx.showToast({ title: (r && r.msg) || '修改失败', icon: 'none' }); }
+      this._refresh();
+    } catch (err) { this.setData({ roomSpyCount: prev }); wx.showToast({ title: '网络异常，请重试', icon: 'none' }); }
+  },
   async createRoom() {
     if (app.blockIfInRoom()) return;
     if (!(await app.requireNick('建房'))) return;   // 默认昵称不许建房，先改名
@@ -151,7 +166,6 @@ Page({
   _enterRoom(roomId, roomCode) {
     app.saveSpySession({ roomId, roomCode });
     app.globalData.roomAutoResumed = true;   // 已在房间里，后退回大厅不要再弹回来
-    this._outInit = false;   // 新进房：房间里已有的旧结果不弹动画
     this._heldNext = null;
     if (this.data.resultHeld) this.setData({ resultHeld: '' });
     this.setData({ mode: 'room', roomId, roomCode, word: '', godView: null, godMap: {}, godSpies: '' });
@@ -228,24 +242,39 @@ Page({
     const others = seated.filter((p) => p.openid !== room.hostOpenid);
     const readyCount = others.filter((p) => p.ready).length;
     const votes = room.votes || {};
+    // 投票中：每人得了几票（头像左上角「N票」）
+    const got = {};
+    Object.keys(votes).forEach((voter) => { const t = votes[voter]; if (t) got[t] = (got[t] || 0) + 1; });
     const players = seated.map((p) => ({
       ...p,
+      out: !!p.out || (!!p.bot && room.status !== 'waiting'),   // 托管 = 出局（老云函数没标 out 也按出局显示）
       isHost: p.openid === room.hostOpenid,
       isSpy: !!(room.reveal && room.reveal.spies && room.reveal.spies.includes(p.openid)),
       voted: !!votes[p.openid],
+      votesGot: got[p.openid] || 0,
     }));
     const alivePs = players.filter((p) => !p.out && !p.isHost);   // 主持人不发词、不投票、不能被投
     const lv = room.lastVote;
-    const voteText = (v) => (v.tie ? `第 ${v.round} 轮平票，无人出局` : `第 ${v.round} 轮出局：${v.outNick}（${v.wasSpy ? '卧底 🎭' : '平民'}）`);
+    // 出局不公开身份：对局中只有主持人/旁观者看得到出局者是卧底还是平民，结束后全员揭晓
+    const seeRole = room.hostOpenid === this.data.openid || iAmSpectator || room.status === 'finished';
+    const roleOf = (v) => (seeRole ? `（${v.wasSpy ? '卧底 🎭' : '平民'}）` : '');
+    const voteText = (v) => (v.tie ? `第 ${v.round} 轮平票，无人出局` : `第 ${v.round} 轮出局：${v.outNick}${roleOf(v)}`);
     const lastVoteText = lv ? voteText(lv) : '';
     const spyNicks = room.reveal
       ? players.filter((p) => p.isSpy).map((p) => p.nick).join('、')
       : '';
     // 每一轮投票明细：服务端 voteLog 有就用它（全员一致、不怕中途掉线）；
     // 旧云函数没有 voteLog 时退回端上自己记的
-    const voteRounds = Array.isArray(room.voteLog)
+    const voteRounds0 = Array.isArray(room.voteLog)
       ? room.voteLog.map((v) => ({ round: v.round, text: voteText(v), ballots: v.ballots || [] }))
       : this._recordVoteRound(room, lv, lastVoteText);
+    // 投票明细带头像（按昵称在房间玩家里找）；自己标「我」
+    const avOf = (n) => ((room.players || []).find((x) => x.nick === n) || {}).avatar || '';
+    const myNick = me ? me.nick : '';
+    const voteRounds = (voteRounds0 || []).map((rd) => ({
+      ...rd,
+      ballots: (rd.ballots || []).map((b) => ({ ...b, fromAv: avOf(b.from), toAv: avOf(b.to), fromMe: b.from === myNick, toMe: b.to === myNick })),
+    }));
     // 主持词（所有人可见）：描述顺序每轮随机，一轮之内定了就不动。
     // 每个玩家按「局号:轮次:openid」哈希出一个排序值 → 主持人、玩家各自算都一样，
     // 切页面/重进也一样；中途有人离开只是把他从顺序里拿掉，其他人先后不变。
@@ -265,14 +294,34 @@ Page({
         .map((x) => x.nick);
       const round = room.round || 1;
       const order = this._speakOrder.join(' → ');
-      // 第一轮讲全规则；第二轮起规则大家都懂了，只要一句顺序
+      // 第一轮讲全规则；第二轮起：顺序 + 「继续描述…」提醒
       const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+      // 第二轮起开头先报上一轮投票结果（不带身份，主持词会发到群里）
+      const voteLine = round > 1 && lv
+        ? (lv.tie ? '平票，无人被放逐，游戏继续\n' : `${lv.outNick} 被放逐，游戏继续\n`)
+        : '';
       hostScript = round === 1
         ? `【第 1 轮 · 谁是卧底】\n描述顺序（随机）：${order}\n轮流用一句话描述自己的词，不能说出词本身\n都说完后回小程序投票，票数最多者出局`
-        : `第${CN[round] || round}轮顺序：${order}`;
+        : `${voteLine}第${CN[round] || round}轮顺序：${order}\n继续描述，轮流用一句话描述自己的词，不能说出词本身\n都说完后回小程序投票，票数最多者出局`;
     }
+    // 主持词按行渲染：「…顺序：A → B → C」那行拆成标签 + 名字，单独醒目显示
+    const scriptLines = hostScript ? hostScript.split('\n').map((t, i) => {
+      const k = t.indexOf('顺序');
+      const c = t.indexOf('：', k);
+      if (k >= 0 && c > k) {
+        // 顺序里每个人带头像；自己标「我」
+        const names = t.slice(c + 1).split(' → ').map((n, ni) => {
+          const p = players.find((x) => x.nick === n) || {};
+          return { ni, nick: n, avatar: p.avatar || '', me: !!me && p.openid === me.openid };
+        });
+        return { i, order: true, label: t.slice(0, c), names };
+      }
+      return { i, t, vote: t.indexOf('游戏继续') >= 0 };   // 上一轮投票结果那行单独放一个框
+    }) : [];
     this.setData({
+      roomSpyCount: room.spyCount === 2 ? 2 : 1,
       hostScript,
+      scriptLines,
       status: room.status || 'waiting',
       players,
       emptySlots: Array.from({ length: Math.max(0, 4 - others.length) }, (v, i) => i),
@@ -288,6 +337,8 @@ Page({
       spyNicks,
       iAmSpy: !!(room.reveal && room.reveal.spies && room.reveal.spies.includes(this.data.openid)),
       myOut: !!(me && me.out),
+      meNick: me ? me.nick : '',
+      meAvatar: me ? (me.avatar || '') : '',
       myVote: votes[this.data.openid] || '',
       myVoteNick: (players.find((p) => p.openid === votes[this.data.openid]) || {}).nick || '',
       votedCount: alivePs.filter((p) => p.voted).length,
@@ -295,7 +346,7 @@ Page({
       lastVoteText,
       voteRounds,
       // 标题旁直接显示的简短结果，点开看谁投了谁
-      lastVoteShort: lv ? (lv.tie ? '上轮平票，无人出局' : `上轮 ${lv.outNick} 出局 · ${lv.wasSpy ? '卧底🎭' : '平民'}`) : '',
+      lastVoteShort: lv ? (lv.tie ? '上轮平票，无人出局' : `上轮 ${lv.outNick} 出局${seeRole ? ' · ' + (lv.wasSpy ? '卧底🎭' : '平民') : ''}`) : '',
       lastBallots: (lv && lv.ballots) || [],
       voting: !!room.voting,
       voteTargets: alivePs
@@ -325,11 +376,20 @@ Page({
     }
     if (!room.voting && this.data.showVoteDone) this.setData({ showVoteDone: false });
     // 主持人公布结果 → 玩家弹动画：自己出局弹 OUT；别人出局弹「谁被投出局」；平票弹无人出局。
-    // 按「局号:第几轮的结果」只弹一次；刚进页面时已有的旧结果不弹
-    const outKey = lv ? (room.gameId || '') + ':' + lv.round : '';
-    if (!this._outInit) { this._outInit = true; this._outKey = outKey; }
-    else if (lv && outKey !== this._outKey && !this.data.isHost) {
+    // 按「房间:局号:第几轮的结果」每个身份只弹一次（本地记住看过的）：重进页面 / 切换身份进来，
+    // 最新这条没看过就补播；只补「最新一轮」的结果（对局中 / 刚结束），更早的不翻出来
+    const outKey = lv && (room.status === 'playing' || room.status === 'finished')
+      ? `${this.data.roomId}:${room.gameId || ''}:${lv.round}` : '';
+    const seenKey = 'spyFxSeen:' + (this.data.openid || '');
+    // 已经看过、或者下一轮都开始投票了（结果早过时了）→ 不补播，记成看过
+    if (outKey && outKey !== this._outKey && !this.data.isHost
+      && (wx.getStorageSync(seenKey) === outKey || (room.status === 'playing' && room.voting))) {
       this._outKey = outKey;
+      wx.setStorageSync(seenKey, outKey);
+    }
+    if (outKey && outKey !== this._outKey && !this.data.isHost) {
+      this._outKey = outKey;
+      wx.setStorageSync(seenKey, outKey);
       const outP = lv.tie ? null : players.find((p) => p.nick === lv.outNick && p.out);
       const kind = lv.tie ? 'tie' : (me && me.out && me.nick === lv.outNick ? 'me' : 'other');
       if (this.data.showVote) this.setData({ showVote: false });
@@ -562,7 +622,7 @@ Page({
   // 把居中大卡变到小卡位置的 transform（量不到就退化成原地缩小）
   _smallCardTransform() {
     return new Promise((resolve) => {
-      const fallback = 'transform: scale(0.55);';
+      const fallback = 'transform: scale(0.27);';
       let info;
       try { info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync(); } catch (e) { return resolve(fallback); }
       wx.createSelectorQuery().in(this).select('#wordCard').boundingClientRect((r) => {

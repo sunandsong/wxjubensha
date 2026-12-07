@@ -10,11 +10,13 @@
     </view>
 
     <view class="card">
-      <view class="sec-title">卧底人数</view>
+      <view class="sec-title">几个卧底</view>
       <view class="opts">
         <view class="opt {{spyCountSel === 1 ? 'on' : ''}}" data-n="1" bindtap="pickSpyCount">1 个卧底</view>
-        <view class="opt {{spyCountSel === 2 ? 'on' : ''}}" data-n="2" bindtap="pickSpyCount">2 个卧底（6人+）</view>
+        <view class="opt {{spyCountSel === 2 ? 'on' : ''}}" data-n="2" bindtap="pickSpyCount">2 个卧底</view>
       </view>
+      <!-- 最少人数提示（和服务端一致：至少 4 人开局；选 2 个卧底但不满 6 人时自动按 1 个卧底发词） -->
+      <view class="min-tip">👥 至少 4 名玩家才能开局（主持人不算）{{spyCountSel === 2 ? '；2 个卧底需要 6 人以上，人不够自动改成 1 个' : ''}}</view>
       <button class="btn" bindtap="createRoom">创建房间</button>
       <button class="btn btn-ghost" bindtap="showJoinModal">输入房间号加入</button>
     </view>
@@ -89,7 +91,8 @@
         <view class="fx-stamp">OUT</view>
       </view>
       <view class="fx-title">{{outFx.nick}} 被投出局</view>
-      <view class="fx-sub {{outFx.wasSpy ? 'fx-spy' : ''}}">TA 是「{{outFx.wasSpy ? '卧底 🎭' : '平民'}}」</view>
+      <!-- 出局不公开身份：别人看不到 TA 是卧底还是平民 -->
+      <view class="fx-sub">身份要到游戏结束才揭晓</view>
     </block>
     <block wx:else>
       <view class="fx-tie">⚖️</view>
@@ -106,7 +109,11 @@
       <scroll-view scroll-y class="res-scroll">
         <view class="res-round" wx:for="{{voteRounds}}" wx:for-item="rd" wx:key="round">
           <view class="vote-ann res-line">{{rd.text}}</view>
-          <view class="ballot res-ballot" wx:for="{{rd.ballots}}" wx:key="index">{{item.from}} → {{item.to}}</view>
+          <view class="ballot res-ballot bl-row" wx:for="{{rd.ballots}}" wx:key="index">
+            <view class="bl-who {{item.fromMe ? 'bl-me' : ''}}"><image wx:if="{{item.fromAv}}" class="bl-av" src="{{item.fromAv}}" mode="aspectFill" /><text wx:else class="bl-av bl-ph">{{item.from[0]}}</text><text>{{item.from}}</text><text class="pso-metag" wx:if="{{item.fromMe}}">我</text></view>
+            <text class="bl-arrow">→</text>
+            <view class="bl-who {{item.toMe ? 'bl-me' : ''}}"><image wx:if="{{item.toAv}}" class="bl-av" src="{{item.toAv}}" mode="aspectFill" /><text wx:else class="bl-av bl-ph">{{item.to[0]}}</text><text>{{item.to}}</text><text class="pso-metag" wx:if="{{item.toMe}}">我</text></view>
+          </view>
         </view>
       </scroll-view>
       <view class="m-btns"><button class="m-cancel" bindtap="toggleBallots">关闭</button></view>
@@ -119,10 +126,17 @@
     <block wx:if="{{status === 'waiting'}}">
       <view class="rm-script">谁是卧底 🎩</view>
       <view class="codebox">
-        <view class="code-lab">房 间 号</view>
         <view class="code-big">{{roomCode}}</view>
       </view>
-      <view class="rm-narr">人齐了，揪出隐藏的卧底</view>
+      <!-- 几个卧底：主持人点选可改；其他人只看数字 -->
+      <view class="spy-count" wx:if="{{isHost}}">
+        <text class="sc-lab">本局卧底</text>
+        <view class="sc-opt {{roomSpyCount === 1 ? 'on' : ''}}" data-n="1" bindtap="setRoomSpyCount">1 个</view>
+        <view class="sc-opt {{roomSpyCount === 2 ? 'on' : ''}}" data-n="2" bindtap="setRoomSpyCount">2 个</view>
+      </view>
+      <!-- 玩家/旁观：只显示几个卧底 -->
+      <view class="spy-count sc-ro" wx:else>本局 <text class="sc-n">{{roomSpyCount}}</text> 个卧底</view>
+      <view class="spy-count-tip" wx:if="{{roomSpyCount === 2 && needReady < 6}}">2 个卧底需要 6 名玩家以上，人不够开局时自动改成 1 个</view>
 
       <view class="rm-players">
         <view class="player" wx:for="{{players}}" wx:key="openid">
@@ -162,7 +176,6 @@
       </block>
       <block wx:elif="{{!isHost}}">
         <button hover-class="none" class="btn start-btn {{myReady ? 'btn-ghost' : ''}}" bindtap="toggleReady">{{myReady ? '已准备（点击取消）' : '准备好了'}}</button>
-        <view class="spec-link" bindtap="toggleSpectator">不想玩？改为旁观</view>
       </block>
       <button hover-class="none" class="btn btn-ghost" open-type="share">分享链接 · 邀请群友</button>
       <button hover-class="none" class="btn btn-ghost btn-slim" bindtap="leaveRoom">{{isHost ? '解散房间' : '退出房间'}}</button>
@@ -173,26 +186,34 @@
 
     <!-- 游戏中 -->
     <block wx:if="{{status === 'playing'}}">
-      <!-- 标题行：主持人和玩家一样；玩家后面是等待提示；有上一轮结果就跟一个结果按钮 -->
-      <view class="pg-title">第 {{round}} 轮<text class="pg-wait" wx:if="{{!isHost && !iAmSpectator && !voting}}">描述完等主持人开启投票</text><text class="pg-copy pg-result" wx:if="{{lastVoteShort}}" bindtap="toggleBallots">{{lastVoteShort}} ›</text></view>
-      <view class="pg-narr">有一个人，拿到的词不一样</view>
+      <!-- 提示行：玩家的等待提示（上一轮结果按钮去掉了，点主持词里的投票结果框看每轮明细） -->
+      <view class="pg-title pg-notitle" wx:if="{{!isHost && !iAmSpectator && !voting}}"><text class="pg-wait">描述完等主持人开启投票</text></view>
 
       <!-- 主持词：含每轮随机描述顺序，所有人可见（顺序按局号种子洗，人人一致）；复制按钮在卡片里，只给主持人 -->
-      <view class="card host-script-card" wx:if="{{hostScript}}">
-        <view class="host-script">{{hostScript}}</view>
+      <!-- 投票中：上面换成投票提示（描述顺序这时候用不上了） -->
+      <view class="card vote-tip-card" wx:if="{{voting}}">
+        <view class="vtc-title">🗳 第 {{round}} 轮投票中<text class="vtc-count">{{votedCount}}/{{aliveCount}} 已投</text></view>
+        <view class="vtc-bar"><view class="vtc-fill" style="width:{{aliveCount ? votedCount * 100 / aliveCount : 0}}%"></view></view>
+        <view class="vtc-sub" wx:if="{{isHost}}">{{votedCount < aliveCount ? '等大家投完，再点下方「公布本轮结果」' : '都投完了，可以公布本轮结果'}}</view>
+        <view class="vtc-sub" wx:elif="{{iAmSpectator}}">旁观者不投票，等结果公布</view>
+        <view class="vtc-sub" wx:elif="{{myOut}}">你已出局，不能投票，等大家投完</view>
+        <view class="vtc-sub" wx:elif="{{myVote}}">你投给了「{{myVoteNick}}」，公布结果前可以改票</view>
+        <view class="vtc-sub vtc-todo" wx:else>选出你怀疑是卧底的人 · 票数最多的出局</view>
+      </view>
+      <view class="card host-script-card" wx:if="{{hostScript && !voting}}">
+        <view class="host-script">
+          <block wx:for="{{scriptLines}}" wx:key="i">
+            <!-- 描述顺序：醒目块，名字之间用箭头 -->
+            <view class="ps-order" wx:if="{{item.order}}">
+              <view class="pso-label">🎤 {{item.label}}</view>
+              <view class="pso-names"><block wx:for="{{item.names}}" wx:for-item="n" wx:key="ni"><text class="pso-arrow" wx:if="{{n.ni}}">→</text><view class="pso-name {{n.me ? 'pso-me' : ''}}"><image wx:if="{{n.avatar}}" class="pso-av" src="{{n.avatar}}" mode="aspectFill" /><text wx:else class="pso-av pso-ph">{{n.nick[0]}}</text><text>{{n.nick}}</text><text class="pso-metag" wx:if="{{n.me}}">我</text></view></block></view>
+            </view>
+            <view class="ps-vote" wx:elif="{{item.vote}}" bindtap="toggleBallots">🗳 {{item.t}}<text class="ps-vote-more" wx:if="{{voteRounds.length}}">每轮投票 ›</text></view>
+            <view wx:else>{{item.t}}</view>
+          </block>
+        </view>
         <view class="copy-link" wx:if="{{isHost}}" bindtap="copyHostScript">📋 复制主持词</view>
       </view>
-
-      <!-- 词卡：页面上只放一张盖着的小卡，点一下弹出大卡翻开看词（见页面底部 peek-mask） -->
-      <view class="idcard" id="wordCard" wx:if="{{!iAmSpectator && !isHost}}" bindtap="toggleWordCard">
-        <view class="card-inner">
-          <view class="id-face id-back">
-            <image class="face-img" src="{{cardUrl || '/assets/games/th_spy_card.jpg'}}" mode="aspectFill" binderror="onCardErr"></image>
-          </view>
-        </view>
-        <view class="id-hint">点击查看你的词</view>
-      </view>
-      <view class="muted wc-tip" wx:if="{{!iAmSpectator && !isHost}}">描述它，但别说出这个词；卧底可能就是你自己</view>
 
       <!-- 玩家：标出房主、出局、投票进度 -->
       <view class="card">
@@ -210,8 +231,11 @@
             <view class="out-stamp" wx:if="{{item.out}}">OUT</view>
             <!-- 主持人/旁观者：头像底部直接标词和卧底身份 -->
             <view class="id-tag {{godMap[item.openid].isSpy ? 'spy' : ''}}" wx:if="{{(isHost || iAmSpectator) && godMap[item.openid]}}">{{godMap[item.openid].isSpy ? '🎭' : ''}}{{godMap[item.openid].word}}</view>
-            <view class="pname">{{item.nick}}<text wx:if="{{item.bot}}" class="bot-tag">托管</text></view>
+            <!-- 玩家自己：头像底部「我」（同狼人杀） -->
+            <view class="id-tag id-me" wx:elif="{{item.openid === openid && !isHost && !iAmSpectator}}">我</view>
+            <view class="pname">{{item.nick}}</view>
             <view class="votedmark" wx:if="{{!item.out && voting && item.voted}}">✓</view>
+            <view class="votebadge" wx:if="{{!item.out && voting && item.votesGot}}">{{item.votesGot}}票</view>
           </view>
         </view>
       </view>
@@ -233,6 +257,22 @@
         </button>
       </block>
 
+      <!-- 我的身份（同狼人杀）：标题 + 小头像昵称 + 盖着的小卡，点一下弹出大卡翻开看词（见页面底部 peek-mask） -->
+      <view class="card my-id-card" wx:if="{{!iAmSpectator && !isHost}}">
+        <view class="sec-title id-title"><text>我的身份{{myOut ? '（已出局）' : ''}}</text>
+          <image wx:if="{{meAvatar}}" class="id-owner-av" src="{{meAvatar}}" mode="aspectFill" />
+          <text wx:else class="id-owner-av id-owner-ph">{{meNick[0]}}</text>
+          <text class="id-owner-nick">{{meNick}}</text>
+        </view>
+        <view class="idcard" id="wordCard" bindtap="toggleWordCard">
+          <view class="card-inner">
+            <view class="id-face id-back">
+              <image class="face-img" src="{{cardUrl || '/assets/games/th_spy_card.jpg'}}" mode="aspectFill" binderror="onCardErr"></image>
+            </view>
+          </view>
+          <view class="id-hint">点击查看</view>
+        </view>
+      </view>
     </block>
 
     <!-- 已揭晓 -->

@@ -178,7 +178,7 @@
 /* ── 阶段卡:白天/黑夜大字 + 行动说明 ── */
 .phase-card { text-align: center; border-color: rgba(139,92,255,0.35); }
 .phase-card.p-day { border-color: rgba(255,180,80,0.4); }
-.ph-big { font-size: 34rpx; font-weight: 900; letter-spacing: 3rpx; color: #ffd9a8; }
+.ph-big { font-size: 30rpx; font-weight: 900; letter-spacing: 3rpx; color: #ffd9a8; }
 .phase-card.p-day .ph-big { color: #ffd9a8; }
 .ph-sub { font-size: 23rpx; color: #b3a6cc; margin-top: 12rpx; line-height: 1.7; }
 .ph-sub2 { font-size: 21rpx; color: #8d81a8; margin-top: 6rpx; }
@@ -372,7 +372,7 @@
 
 /* 主持台：天亮后的昨夜实况 */
 .hb-night { border: 1rpx solid rgba(196,77,255,0.45); animation: wsDrop 0.35s ease-out; }
-.hb-nt { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12rpx; font-size: 34rpx; font-weight: 900; letter-spacing: 3rpx; color: #ffd9a8; }
+.hb-nt { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12rpx; font-size: 30rpx; font-weight: 900; letter-spacing: 3rpx; color: #ffd9a8; }
 .hb-dead { color: #ff8fa3; font-weight: 700; }
 
 /* 「我的身份」后面的小头像 + 昵称 */
@@ -392,11 +392,15 @@
 /* 阶段卡右上角：每一轮记录图标 */
 .phase-card { position: relative; }
 .ph-log { position: absolute; top: 18rpx; right: 20rpx; padding: 6rpx; font-size: 34rpx; line-height: 1; }
-/* 白天：已投票 ✓，样式和等待页的「准备好了」✓ 一致，压在头像正中间（头像 96rpx，中心在 48rpx） */
-.votedmark { position: absolute; left: 50%; top: 48rpx; margin: -18rpx 0 0 -18rpx; z-index: 4;
-  width: 36rpx; height: 36rpx; line-height: 36rpx; text-align: center;
-  border-radius: 50%; font-size: 22rpx; font-weight: 700; color: #c2451e;
-  background: #fff6ea; border: 2rpx solid #1e1830; box-shadow: 0 2rpx 6rpx rgba(0, 0, 0, 0.45); }
+/* 白天投票：和卧底一致——右上角紫色 ✓（已投），左上角红色「N票」 */
+.votedmark { position: absolute; right: 6rpx; top: -4rpx; z-index: 4;
+  width: 34rpx; height: 34rpx; line-height: 34rpx; text-align: center;
+  border-radius: 50%; font-size: 20rpx; font-weight: 700; color: #fff;
+  background: linear-gradient(135deg, #7b5cff, #c44dff); border: 2rpx solid #1e1830;
+  box-shadow: 0 2rpx 6rpx rgba(0, 0, 0, 0.45); }
+.game-players .votebadge { left: -4rpx; right: auto; top: -10rpx; padding: 2rpx 10rpx; font-size: 18rpx;
+  background: #ff4f6d; animation: vbPop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes vbPop { from { transform: scale(0.3); } to { transform: scale(1); } }
 
 /* ── 出局动画（全屏电影感） ── */
 .fx { position: fixed; inset: 0; z-index: 60; overflow: hidden; --c: #ff4f6d; --c2: #7a0f24;
@@ -506,3 +510,21 @@
 @keyframes ptFall { 0% { opacity: 0; transform: translateY(-120rpx); background: #ffcf7a; } 30% { opacity: 0.7; } 100% { opacity: 0; transform: translateY(260rpx); background: #ffcf7a; } }
 @keyframes ptTwinkle { 0%, 100% { opacity: 0; transform: scale(0.5); } 50% { opacity: 1; transform: scale(1.2); } }
 .fx-demo { position: fixed; left: 20rpx; bottom: 200rpx; z-index: 50; padding: 12rpx 22rpx; border-radius: 999rpx; font-size: 24rpx; color: #fff; background: rgba(196,77,255,0.85); box-shadow: 0 6rpx 18rpx rgba(0,0,0,0.4); }
+/* 主持词：「请 X 发表遗言」重点醒目 */
+.ps-line { min-height: 1.9em; }
+.ps-will { margin: 8rpx 0; padding: 12rpx 18rpx; border-radius: 12rpx; font-size: 25rpx; font-weight: 700; line-height: 1.6;
+  color: #ffe2a8; background: linear-gradient(90deg, rgba(255,140,60,0.28), rgba(255,140,60,0.06));
+  border-left: 6rpx solid #ff9a3c; animation: willPulse 1.8s ease-in-out infinite; }
+@keyframes willPulse { 0%, 100% { box-shadow: 0 0 0 rgba(255,154,60,0); } 50% { box-shadow: 0 0 24rpx rgba(255,154,60,0.45); } }
+/* 我的身份：标题/头像/昵称/边距收小（小卡保持 130×184） */
+.word-card { padding-top: 1.2vh; padding-bottom: 1.2vh; }
+.word-card .id-title { font-size: 1.6vh; }
+.word-card .id-owner-av { width: 1.6vh; height: 1.6vh; margin-left: 10rpx; }
+.word-card .id-owner-ph { line-height: 1.6vh; font-size: 1vh; }
+.word-card .id-owner-nick { font-size: 1.6vh; }
+.witch-row { display: flex; gap: 20rpx; margin-top: 20rpx; }
+.witch-row .witch-btn { flex: 1; width: auto !important; margin-top: 0; }
+.vt-killed { background: #6b2a36; }
+.vt-item.vt-dim { opacity: 0.55; }
+.seer-log { margin-top: 10rpx; padding: 10rpx 16rpx; border-radius: 12rpx; background: rgba(0,0,0,0.18); }
+.gone-tip { margin-top: 24rpx; font-size: 24rpx; }

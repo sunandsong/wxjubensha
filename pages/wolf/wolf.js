@@ -47,8 +47,10 @@ Page({
     seerLog: [],        // 预言家查验记录(本地持久,天亮后仍可回看)
     dayVotedMap: {},
     lastDay: null,      // 玩家夜里看：白天谁被放逐 { nick }（不带身份）
+    roomGone: false,    // 结束后房主已解散：玩家停在结果页，自己点退出
     fx: null,           // 出局动画 { kind: kill/save/poison/out/peace, label, name, desc, avatar, me, parts }
     dayTally: {}, myDayVote: '', dayVoted: 0, aliveVoters: 0,   // 白天投票:得票/我投的/已投人数
+    scriptLines: [],    // 主持词按行 { t, hl }，hl=遗言行高亮
     hostScript: '',     // 上帝阶段卡直接展示的主持词全文(点复制即发群)
     showVote: false, voteTargets: [],   // 上帝点玩家头像：白天可手动指定出局（平票时备用；平时用「宣布天黑」按票）
     showPick: false, pickMode: '', pickTitle: '',   // 夜晚选人弹框(狼刀/验人/毒人)
@@ -168,11 +170,10 @@ Page({
 
   // ── 房间 ──
   _enterRoom(roomId, roomCode) {
-    this._fxInit = false;   // 换房间：第一次渲染不补播旧公告的动画
     app.saveWolfSession({ roomId, roomCode });
     app.globalData.roomAutoResumed = true;   // 已在房间里，后退回大厅不要再弹回来
     this._nightVer = -1;
-    this.setData({ mode: 'room', roomId, roomCode, role: '', roleName: '', matesText: '', mateMap: {}, night: null, reveal: null });
+    this.setData({ mode: 'room', roomId, roomCode, role: '', roleName: '', matesText: '', mateMap: {}, night: null, reveal: null, roomGone: false });
     this._refresh();
     this._startWatch();
   },
@@ -199,11 +200,20 @@ Page({
   _backToLobby(toast) {
     app.clearWolfSession();
     this._closeWatch();
-    this.setData({ mode: 'lobby', roomId: '', role: '', roleName: '', matesText: '', mateMap: {}, night: null, reveal: null, peeking: false, pickPoison: false });
+    this.setData({ mode: 'lobby', roomId: '', role: '', roleName: '', matesText: '', mateMap: {}, night: null, reveal: null, peeking: false, pickPoison: false, roomGone: false, status: 'waiting' });
     if (toast) wx.showToast({ title: toast, icon: 'none' });
   },
+  // 房主已解散、玩家看完结果点「退出」
+  exitGone() { this._backToLobby(); },
 
   _render(room) {
+    // 结束后房主解散：玩家先停在结果页看完，自己点「退出」再回大厅
+    if (!room && this.data.mode === 'room' && this.data.status === 'finished' && !this.data.isHost) {
+      this._closeWatch();
+      app.clearWolfSession();
+      if (!this.data.roomGone) this.setData({ roomGone: true });
+      return;
+    }
     if (!room) return this._backToLobby('房间已解散');
     // 身份还没就绪就渲染，会误判 isHost/被踢出逻辑——先补登录再渲染
     if (!this.data.openid) {
@@ -323,13 +333,19 @@ Page({
   },
 
   // ── 出局动画：天亮（被刀/被救/被毒/平安夜）、白天放逐，所有人都弹 ──
-  // 每条公告只播一次（key = gameId:round:type）；第一次进页面不补播旧公告
+  // 每条公告每个身份只播一次（本地记住看过的 key）
   _maybeFx(room) {
     const a = room.announce;
-    const key = a && (a.type === 'dawn' || a.type === 'out') ? `${room.gameId}:${a.round}:${a.type}` : '';
-    if (!this._fxInit) { this._fxInit = true; this._fxKey = key; return; }
+    // 只在公告还「当前有效」时播：天亮公告配白天、放逐公告配黑夜（结束页也播最后那条）
+    const live = a && ((a.type === 'dawn' && (room.status === 'day' || room.status === 'finished'))
+      || (a.type === 'out' && (room.status === 'night' || room.status === 'finished')));
+    const key = live ? `${room.roomId || this.data.roomId}:${room.gameId}:${a.round}:${a.type}` : '';
     if (!key || key === this._fxKey) return;
+    // 每个身份记住自己看过的最后一条：重进页面 / 切换身份进来，没看过的照样补播，看过的不重播
+    const sk = 'wolfFxSeen:' + (this.data.openid || '');
+    if (wx.getStorageSync(sk) === key) { this._fxKey = key; return; }
     this._fxKey = key;
+    wx.setStorageSync(sk, key);
     const ps = room.players || [];
     const myNick = (ps.find((p) => p.openid === this.data.openid) || {}).nick || '';
     const mk = (kind, nick, label, desc) => {
@@ -455,7 +471,9 @@ Page({
     // 主持词所有人可见（内容只有流程和已公开的死讯/放逐，不含身份）
     const hostScript = (this.data.status === 'night' || this.data.status === 'day')
       ? this._buildHostScript() : '';
-    this.setData({ actTip, myTarget: myVote, myTargetNick: mp ? mp.nick : '', hostScript });
+    // 主持词按行渲染：「发表遗言」那行高亮
+    const scriptLines = hostScript ? hostScript.split('\n').map((t, i) => ({ i, t, hl: t.indexOf('发表遗言') >= 0 })) : [];
+    this.setData({ actTip, myTarget: myVote, myTargetNick: mp ? mp.nick : '', hostScript, scriptLines });
   },
 
   async _fetchRole() {
@@ -529,27 +547,39 @@ Page({
       if (r && !r.ok) {
         this._pendingTarget = null;
         this.setData({ myTarget: prev });   // 失败回滚
-        return wx.showToast({ title: r.msg || '操作失败', icon: 'none' });
+        wx.showToast({ title: r.msg || '操作失败', icon: 'none' });
+        return false;
       }
       this._fetchNight();
+      return true;
     } catch (e) {
       this._pendingTarget = null;
       this.setData({ myTarget: prev });
       wx.showToast({ title: '网络异常，请重试', icon: 'none' });
+      return false;
     }
+  },
+  // 只有一匹狼在选：选了就直接定刀，不能再改（先确认一次）
+  _soloKill(openid, nick, isMate) {
+    wx.showModal({
+      title: isMate ? '⚠️ 这是你的狼队友' : '确定刀这个人？',
+      content: `${isMate ? `「${nick}」是你的狼队友。` : ''}今晚刀「${nick}」，确定后不能再改。`,
+      confirmText: '确定刀', confirmColor: '#e0485f', cancelText: '再想想',
+      success: async (r) => {
+        if (!r.confirm) return;
+        if (await this._wolfPick(openid)) this._killConfirm();
+      },
+    });
   },
 
   // 单狼点确认 / 双狼倒计时到点：定刀
-  // 主持词正文（含承上：夜晚带昨天白天放逐情况,白天带昨夜死讯）
+  // 主持词正文：夜晚只有各角色行动；白天带昨夜死讯 + 遗言
   _buildHostScript() {
     const deaths = this.data.lastDeaths || [];
     const willLine = deaths.length ? `请 ${deaths.join('、')} 发表遗言。\n` : '';
     if (this.data.status === 'night') {
-      // 夜晚 announceText 是上一个白天的放逐结果（🪦 X 被放逐…）,第一夜为空
-      const recap = (this.data.announceText || '').replace(/^🪦\s*/, '');
-      const willLineN = deaths.length ? `请 ${deaths.join('、')} 发表遗言。 发表遗言之后，天黑请闭眼\n` : '';
-      const body = `🐺 狼人请睁眼，一起选定今晚要刀的人\n🔮 预言家请睁眼，查验一名玩家的身份\n🧪 女巫请睁眼，决定是否用解药 / 毒药\n其余村民请闭眼等待，行动完我会宣布天亮`;
-      return recap ? `昨天白天：${recap}\n${willLineN}\n${body}` : body;
+      // 天黑只提示各角色行动；白天放逐情况、遗言都只在天亮时提示
+      return `🐺 狼人请睁眼，一起选定今晚要刀的人\n🔮 预言家请睁眼，查验一名玩家的身份\n🧪 女巫请睁眼，决定是否用解药 / 毒药\n其余村民请闭眼等待，行动完我会宣布天亮`;
     }
     // 白天 announceText 是昨夜死讯（☀️ 天亮请睁眼——…）
     const dawn = (this.data.announceText || '').replace(/^☀️\s*天亮请睁眼——/, '').replace(/^☀️\s*/, '').replace(/^昨夜是?/, '');   // 去掉开头的「昨夜(是)」，免得「昨夜：昨夜是…」
@@ -642,8 +672,13 @@ Page({
     const openid = e.currentTarget.dataset.openid;
     const nick = e.currentTarget.dataset.nick;
     const mode = this.data.pickMode;
+    // 毒药不能给今晚被刀的人：列表里照常显示、带提示，点了也只提示不关弹框
+    if (mode === 'poison' && this.data.night && openid === this.data.night.killId) {
+      return wx.showToast({ title: `${nick} 今晚已经被刀了，不能再毒`, icon: 'none' });
+    }
     this.setData({ showPick: false });
     if (mode === 'kill') {
+      if ((this.data.night && this.data.night.wolfCount || 1) <= 1) return this._soloKill(openid, nick, !!this.data.mateMap[openid]);
       if (!this.data.mateMap[openid]) return this._wolfPick(openid);
       // 刀的是狼队友：先确认一下，免得手滑
       return wx.showModal({

@@ -398,15 +398,25 @@ exports.handle = async (event, realOpenid) => {
             return { ok: true, bot: true, finished: 'good' };
           }
         }
+        // 谁是卧底：托管 = 出局（不能被投、不占存活人数）。他投的票、投给他的票作废，胜负立刻重判
         if (sec && room.gameType === 'spy' && sec.spies) {
-          const aliveSpies = spyPlayersOf({ ...room, players }).filter((p) => !p.out && sec.spies.includes(p.openid));
-          if (aliveSpies.length && aliveSpies.every((p) => p.bot)) {
+          const spyPlayers = players.map((p) => (p.openid === OPENID ? { ...p, out: true } : p));
+          const votes = {};
+          Object.keys(room.votes || {}).forEach((v) => { if (v !== OPENID && room.votes[v] !== OPENID) votes[v] = room.votes[v]; });
+          const aliveAfter = spyPlayersOf({ ...room, players: spyPlayers }).filter((p) => !p.out);
+          const aliveSpies = aliveAfter.filter((p) => sec.spies.includes(p.openid)).length;
+          const aliveCivil = aliveAfter.length - aliveSpies;
+          const winner = aliveSpies === 0 || aliveAfter.filter((p) => sec.spies.includes(p.openid)).every((p) => p.bot) ? 'civil'
+            : aliveSpies >= aliveCivil ? 'spy' : '';
+          if (winner) {
             await rooms.doc(event.roomId).update({
-              data: { players, status: 'finished', voting: false, votes: _.set({}),
-                reveal: { civilWord: sec.civilWord, spyWord: sec.spyWord, spies: sec.spies, winner: 'civil' } },
+              data: { players: spyPlayers, status: 'finished', voting: false, votes: _.set({}),
+                reveal: { civilWord: sec.civilWord, spyWord: sec.spyWord, spies: sec.spies, winner } },
             });
-            return { ok: true, bot: true, finished: 'civil' };
+            return { ok: true, bot: true, finished: winner };
           }
+          await rooms.doc(event.roomId).update({ data: { players: spyPlayers, votes: _.set(votes) } });
+          return { ok: true, bot: true };
         }
         await rooms.doc(event.roomId).update({ data: { players } });
         return { ok: true, bot: true };
@@ -858,6 +868,7 @@ exports.handle = async (event, realOpenid) => {
           if (!(sec.potions && sec.potions.poison)) return { ok: false, msg: '毒药已用完' };
           if (event.target === OPENID) return { ok: false, msg: '不能毒自己' };
           if (aliveIds.indexOf(event.target) < 0) return { ok: false, msg: '目标无效' };
+          if (night.wolfKill && event.target === night.wolfKill) return { ok: false, msg: 'TA 今晚已经被刀了，不能再毒' };
           upd['night.witchPoison'] = event.target;
           upd['potions.poison'] = false;
         } else if (event.act !== 'skip') {
@@ -998,6 +1009,17 @@ exports.handle = async (event, realOpenid) => {
     }
 
     // ── 卧底：房主开启本轮投票 ──
+    // ── 谁是卧底：等待中主持人改卧底人数（1 / 2）──
+    if (action === 'spySetCount') {
+      const room = await rooms.doc(event.roomId).get().then((r) => r.data).catch(() => null);
+      if (!room || room.gameType !== 'spy') return { ok: false, msg: '房间不存在' };
+      if (room.hostOpenid !== OPENID) return { ok: false, msg: '只有主持人可以改' };
+      if (room.status !== 'waiting') return { ok: false, msg: '开局后不能改' };
+      const n = event.spyCount === 2 ? 2 : 1;
+      await rooms.doc(event.roomId).update({ data: { spyCount: n } });
+      return { ok: true, spyCount: n };
+    }
+
     if (action === 'spyVoteOpen') {
       const room = await rooms.doc(event.roomId).get().then((r) => r.data).catch(() => null);
       if (!room) return { ok: false, msg: '房间不存在' };

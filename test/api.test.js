@@ -199,8 +199,14 @@ async function spyRoom() {
   const c = ok(await call({ action: 'create', gameType: 'spy', nick: '房主' }, H), '建房');
   for (const id of P) ok(await call({ action: 'join', roomCode: c.roomCode, nick: id }, id), `${id} 进房`);
   ok(await call({ action: 'join', roomCode: c.roomCode, nick: '吃瓜', spectator: true }, 'sp'), '旁观者进房');
+  // spySetCount：只有主持人、只在等待中能改
+  ok(await call({ action: 'spySetCount', roomId: c.roomId, spyCount: 2 }, H), '主持人改成 2 个卧底');
+  assert.strictEqual(db._store.rooms[c.roomId].spyCount, 2, 'spySetCount 应写进房间');
+  assert.ok(!(await call({ action: 'spySetCount', roomId: c.roomId, spyCount: 1 }, 'p1')).ok, '❌ 玩家能改卧底人数');
+  ok(await call({ action: 'spySetCount', roomId: c.roomId, spyCount: 1 }, H), '改回 1 个卧底');
   for (const id of P) ok(await call({ action: 'ready', roomId: c.roomId }, id), `${id} 准备`);
   ok(await call({ action: 'start', roomId: c.roomId }, H), '开局');
+  assert.ok(!(await call({ action: 'spySetCount', roomId: c.roomId, spyCount: 2 }, H)).ok, '❌ 开局后还能改卧底人数');
 
   const w = ok(await call({ action: 'myWord', roomId: c.roomId }, 'p1'), 'myWord');
   assert.ok(w.word, 'myWord 应回自己的词');
@@ -227,7 +233,7 @@ async function spyRoom() {
   const rev = ok(await call({ action: 'spyReveal', roomId: c.roomId }, H), 'spyReveal');
   assert.ok(db._store.rooms[c.roomId].lastVote, 'spyReveal 应写下本轮结果');
 
-  console.log('  ✅ 卧底接口：myWord / spyGod（玩家看不到）/ spyVoteOpen / spyVote / spyReveal');
+  console.log('  ✅ 卧底接口：spySetCount / myWord / spyGod（玩家看不到）/ spyVoteOpen / spyVote / spyReveal');
 }
 
 // ── 5. 狼人杀：身份 / 夜晚状态 / 上帝台 / 白天出局 / 揭晓 ──

@@ -223,6 +223,8 @@ async function normalWolfGame() {
   const r1 = room(db);
   assert.strictEqual(r1.status, 'day', '应进入白天');
   assert.ok(r1.players.find((p) => p.openid === prey).out, '被刀的人应出局');
+  assert.strictEqual(r1.players.find((p) => p.openid === prey).deadRole, roleOf(prey), '❌ 夜里死的人没公开身份');
+  assert.ok(!r1.players.some((p) => !p.out && p.deadRole), '❌ 活人的身份漏出去了');
   assert.ok(!r1.players.some((p) => p.bot), '正常局不该出现机器人');
 
   const alive = r1.players.filter((p) => !p.out && p.openid !== H).map((p) => p.openid);
@@ -263,16 +265,21 @@ async function witchSaveShowsName() {
     assert.strictEqual(ws.saved, prey, '❌ 女巫自己看不到救了谁');
     const god = ok(await game.handle({ action: 'wolfGod', roomId: c.roomId }, H), '上帝视角');
     assert.strictEqual(god.night.saved, prey, '❌ 上帝看不到女巫救了谁');
+    assert.ok(god.roles && god.roles.some((x) => x.openid === witch && x.role === 'witch'), '❌ 上帝头像上看不到身份');
     ok(await game.handle({ action: 'wolfForce', roomId: c.roomId }, H), '宣布天亮');
   }
   assert.ok(!room(db).players.find((p) => p.openid === prey).out, '被救的人不该出局');
   const night1 = Object.values(db._store.spySecrets)[0].history.find((h) => h.type === 'night');
   assert.strictEqual(night1.saved, prey, '❌ 对局记录里没写救了谁');
-  // 玩家能看的公开记录：只有平安夜/倒牌，不能漏出谁被刀、谁救的
+  // 玩家能看的公开记录：谁被刀 / 谁被救 / 预言家验没验都公开，但不能漏出预言家验了谁、结果
   const pub = room(db).publicLog;
   assert.strictEqual(pub.length, 1, '天亮后公开记录应有 1 条');
   assert.strictEqual(pub[0].peace, true, '被救了应是平安夜');
-  assert.ok(!JSON.stringify(pub).includes('saved') && !JSON.stringify(pub).includes('kill'), '❌ 公开记录漏了夜里的秘密');
+  const preyNick = room(db).players.find((p) => p.openid === prey).nick;
+  assert.strictEqual(pub[0].kill, preyNick, '❌ 公开记录没写谁被刀');
+  assert.strictEqual(pub[0].saved, preyNick, '❌ 公开记录没写谁被救');
+  assert.strictEqual(typeof pub[0].seerChecked, 'boolean', '❌ 公开记录没写预言家验没验');
+  assert.ok(!JSON.stringify(pub).includes('seerTarget') && !JSON.stringify(pub).includes('seerIsWolf'), '❌ 公开记录漏了预言家验了谁');
   console.log('  ✅ 女巫救人：上帝视角 / 女巫自己 / 对局记录都显示救了谁');
 }
 

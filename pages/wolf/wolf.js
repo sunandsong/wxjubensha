@@ -30,7 +30,10 @@ Page({
     isHost: false, myReady: false, readyCount: 0, needReady: 0, canStart: false,
     myOut: false,
     iAmSpectator: false, spectators: [],   // 旁观者：不发身份、不投票，上帝视角
-    godRoles: {},       // 旁观者看到的全员身份 { openid: '狼人' }
+    emptyKillWhy: '狼人玩家都已退出，由托管代打，托管不会动刀',   // 昨夜空刀的解释（上帝/旁观者在 _fetchGod 里换成带昵称的）
+    roleTexts: ROLE_TEXT,   // 玩家列表：死人头像上的身份文字
+    lastNight: null,    // 上帝/旁观者：天亮后看昨夜实况 { kill, saved, poison, seerTarget, seerIsWolf, deaths }
+    godRoles: {},       // 上帝/旁观者头像上的身份 { openid: { role: 'wolf', name: '狼人' } }
     // 我的身份
     role: '', roleName: '', matesText: '', mateMap: {},   // mateMap：狼队友 { openid: true }，选刀时提示别刀自己人
     peeking: false, peekOpen: false, peekShow: false, peekStyle: '',
@@ -230,8 +233,14 @@ Page({
     // 玩家看公开记录（倒牌/放逐，房间文档里实时推）；上帝/旁观者看完整记录，在 _fetchGod 里拿
     if (!iAmSpectator && room.hostOpenid !== this.data.openid) {
       this.setData({ gameLog: (room.publicLog || []).map((x) => (x.type === 'dawn'
-        ? { type: 'night', round: x.round, pub: true, deaths: x.peace ? [] : (x.deaths || []) }
+        ? { type: 'night', round: x.round, pub: true, full: x.kill !== undefined, kill: x.kill || '', saved: x.saved || '', poison: x.poison || '', seerChecked: !!x.seerChecked, deaths: x.peace ? [] : (x.deaths || []) }
         : { type: 'day', round: x.round, out: x.nick, role: x.roleName })) });
+      // 天亮后：玩家看昨夜公开实况（被刀/被救/被毒/预言家验没验）；
+      // 老云函数结算的夜晚没这些字段 → 只显示倒牌（full=false）
+      const ln = room.status === 'day' && a && a.type === 'dawn'
+        ? { full: a.kill !== undefined, kill: a.kill || '', saved: a.saved || '', poison: a.poison || '', seerChecked: !!a.seerChecked, deaths: a.peace ? [] : (a.deaths || []) }
+        : null;
+      this.setData({ lastNight: ln });
     }
     const rv = room.reveal || null;
     const dayBallots = room.dayBallots || {};
@@ -264,6 +273,8 @@ Page({
       isHost: room.hostOpenid === this.data.openid,
       myReady: !!(me && me.ready),
       myOut: !!(me && me.out),
+      meNick: me ? me.nick : '',
+      meAvatar: me ? (me.avatar || '') : '',
       readyCount,
       needReady: others.length,
       canStart: others.length >= 6 && readyCount === others.length,   // 上帝不算人数
@@ -279,7 +290,7 @@ Page({
     this._gameId = room.gameId;
     if (newGame) this._nightVer = -1;   // 新一局第一夜一定要拉一次夜晚视角
     if ((room.status === 'waiting' || newGame) && (this.data.role || this.data.god)) {
-      this.setData({ role: '', roleName: '', matesText: '', mateMap: {}, night: null, reveal: null, peeking: false, pickPoison: false, god: null, godRoles: {}, seerLog: [] });
+      this.setData({ role: '', roleName: '', matesText: '', mateMap: {}, night: null, reveal: null, peeking: false, pickPoison: false, god: null, godRoles: {}, lastNight: null, seerLog: [] });
       this._godKey = '';
     }
     // 游戏中还没拿到身份 → 拉一次（旁观者没有身份）
@@ -309,8 +320,16 @@ Page({
       const r = res && res.result;
       if (r && r.ok) {
         const godRoles = {};
-        (r.roles || []).forEach((x) => { godRoles[x.openid] = x.roleName; });
-        this.setData({ god: r, gameLog: r.history || [], godRoles });
+        (r.roles || []).forEach((x) => { godRoles[x.openid] = { role: x.role, name: x.roleName }; });
+        // 天亮后主持台展示「昨夜实况」：取本轮的夜晚记录
+        const ln0 = this.data.status === 'day' ? (r.history || []).filter((h) => h.type === 'night' && h.round === this.data.round).pop() : null;
+        const lastNight = ln0 ? { ...ln0, full: true } : null;
+        // 空刀原因（上帝/旁观者）：活着的狼都是托管
+        const botWolves = (this.data.players || []).filter((p) => p.bot && !p.out && godRoles[p.openid] && godRoles[p.openid].role === 'wolf').map((p) => p.nick);
+        const emptyKillWhy = botWolves.length
+          ? `活着的狼（${botWolves.join('、')}）都已退出，由托管代打，托管不会动刀`
+          : '活着的狼都已退出，由托管代打，托管不会动刀';
+        this.setData({ god: r, gameLog: r.history || [], godRoles, lastNight, emptyKillWhy });
       }
     } catch (e) {}
     this._fetchingGod = false;
@@ -449,8 +468,10 @@ Page({
       return recap ? `昨天白天：${recap}\n${willLineN}\n${body}` : body;
     }
     // 白天 announceText 是昨夜死讯（☀️ 天亮请睁眼——…）
-    const dawn = (this.data.announceText || '').replace(/^☀️\s*天亮请睁眼——/, '').replace(/^☀️\s*/, '');
-    return `昨夜：${dawn || '平安夜，无人倒牌'}\n${willLine}大家轮流发言讨论，然后在小程序里投票，票最多的将被放逐。`;
+    const dawn = (this.data.announceText || '').replace(/^☀️\s*天亮请睁眼——/, '').replace(/^☀️\s*/, '').replace(/^昨夜是?/, '');   // 去掉开头的「昨夜(是)」，免得「昨夜：昨夜是…」
+    // 「怎么投票」的说明：已经有「昨夜发生了什么」卡片就不再显示；否则只在第一天讲一次
+    const howTo = !this.data.lastNight && (this.data.round || 1) <= 1 ? '大家轮流发言讨论，然后在小程序里投票，票最多的将被放逐。' : '';
+    return `昨夜：${dawn || '平安夜，无人倒牌'}\n${willLine}${howTo}`.replace(/\n$/, '');
   },
   // 复制主持词发群（复制时补回标题,群里粘贴更完整）
   copyHostScript() {
@@ -664,7 +685,7 @@ Page({
   // 把居中大卡变到小卡位置的 transform（量不到就退化成原地缩小）
   _smallCardTransform() {
     return new Promise((resolve) => {
-      const fallback = 'transform: scale(0.55);';
+      const fallback = 'transform: scale(0.27);';
       let info;
       try { info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync(); } catch (e) { return resolve(fallback); }
       wx.createSelectorQuery().in(this).select('#roleCard').boundingClientRect((r) => {

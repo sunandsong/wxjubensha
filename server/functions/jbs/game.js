@@ -457,7 +457,7 @@ exports.handle = async (event, realOpenid) => {
         const words = {};
         ps.forEach((p) => { words[p.openid] = spies.includes(p.openid) ? spyWord : civilWord; });
         await secrets.doc(event.roomId).set({ data: { words, spies, civilWord, spyWord, createdAt: db.serverDate() } });
-        const players = room.players.map((p) => ({ ...p, out: false }));
+        const players = room.players.map((p) => ({ ...p, out: false, deadRole: '' }));
         await rooms.doc(event.roomId).update({
           data: { players, status: 'playing', round: 1, gameId: Date.now(), votes: _.set({}), voting: false, lastVote: _.remove(), voteLog: _.set([]) },
         });
@@ -481,7 +481,7 @@ exports.handle = async (event, realOpenid) => {
         await secrets.doc(event.roomId).set({
           data: { roles, potions: { save: true, poison: true }, night: { wolfVotes: {} }, checks: [], history: [], createdAt: db.serverDate() },
         });
-        const players = (room.players || []).map((p) => ({ ...p, out: false }));
+        const players = (room.players || []).map((p) => ({ ...p, out: false, deadRole: '' }));
         await rooms.doc(event.roomId).update({
           data: { players, status: 'night', round: 1, gameId: Date.now(), nightVer: 1, announce: _.remove(), reveal: _.remove() },
         });
@@ -638,13 +638,21 @@ exports.handle = async (event, realOpenid) => {
       const deaths = [];
       if (kill) deaths.push(kill);
       if (night.witchPoison && deaths.indexOf(night.witchPoison) < 0) deaths.push(night.witchPoison);
-      const players = (room.players || []).map((p) => (deaths.indexOf(p.openid) >= 0 ? { ...p, out: true } : p));
+      // deadRole：出局即公开身份，玩家列表里死人头像上显示
+      const players = (room.players || []).map((p) => (deaths.indexOf(p.openid) >= 0 ? { ...p, out: true, deadRole: sec.roles[p.openid] || 'villager' } : p));
       const deadNicks = players.filter((p) => deaths.indexOf(p.openid) >= 0).map((p) => p.nick);
       const alive = wolfAliveOf({ ...room, players });
       const wolvesAlive = alive.filter((p) => sec.roles[p.openid] === 'wolf').length;
-      const announce = { type: 'dawn', round: room.round, deaths: deadNicks, peace: !deaths.length };
       const nk = (id) => { const x = (room.players || []).find((q) => q.openid === id); return x ? x.nick : ''; };
       const seerCk = (sec.checks || []).filter((c) => c.round === room.round)[0];
+      // 公开给所有玩家：谁被刀 / 谁被救 / 谁被毒 / 预言家验没验（不公开验了谁、结果）
+      const announce = {
+        type: 'dawn', round: room.round, deaths: deadNicks, peace: !deaths.length,
+        kill: night.wolfKill ? nk(night.wolfKill) : '',
+        saved: night.witchSave && night.wolfKill ? nk(night.wolfKill) : '',
+        poison: night.witchPoison ? nk(night.witchPoison) : '',
+        seerChecked: !!seerCk,
+      };
       await secrets.doc(roomId).update({ data: { history: _.push({
         round: room.round, type: 'night',
         kill: night.wolfKill ? nk(night.wolfKill) : '',
@@ -668,7 +676,7 @@ exports.handle = async (event, realOpenid) => {
       await rooms.doc(roomId).update({ data: { nightVer: _.inc(1) } }).catch(() => {});
     };
 
-    // ── 狼人杀：上帝面板（房主 + 旁观者可见：夜晚进度 + 药水；旁观者额外带全员身份）──
+    // ── 狼人杀：上帝面板（房主 + 旁观者可见：夜晚进度 + 药水 + 全员身份）──
     if (action === 'wolfGod') {
       const room = await rooms.doc(event.roomId).get().then((r) => r.data).catch(() => null);
       if (!room || room.gameType !== 'wolf') return { ok: false, msg: '房间不存在' };
@@ -677,7 +685,7 @@ exports.handle = async (event, realOpenid) => {
       if (room.hostOpenid !== OPENID && !isSpec) return { ok: false, msg: '只有上帝能看' };
       const sec = await secrets.doc(event.roomId).get().then((r) => r.data).catch(() => null);
       if (!sec) return { ok: false, msg: '本局还没发身份' };
-      // 主持台：给上帝夜晚行动实况(刀谁/验谁结果/用药),但不给开局身份表
+      // 主持台：夜晚行动实况(刀谁/验谁结果/用药) + 全员身份表（上帝不参与游戏，看身份方便主持）
       const nickOf = (id) => { const x = (room.players || []).find((q) => q.openid === id); return x ? x.nick : ''; };
       const night = sec.night || {};
       const alive = wolfAliveOf(room);
@@ -687,9 +695,9 @@ exports.handle = async (event, realOpenid) => {
       return {
         ok: true,
         history: sec.history || [],
-        roles: isSpec ? (room.players || []).filter((q) => sec.roles[q.openid]).map((q) => ({
+        roles: (room.players || []).filter((q) => sec.roles[q.openid]).map((q) => ({
           openid: q.openid, role: sec.roles[q.openid], roleName: WOLF_NAMES[sec.roles[q.openid]],
-        })) : undefined,
+        })),
         potions: sec.potions || { save: true, poison: true },
         night: {
           wolfDone: night.wolfKill !== undefined,
@@ -889,7 +897,7 @@ exports.handle = async (event, realOpenid) => {
       if (!t || t.out || t.spectator) return { ok: false, msg: '目标无效' };
       const sec = await secrets.doc(event.roomId).get().then((r) => r.data).catch(() => null);
       if (!sec) return { ok: false, msg: '本局数据异常' };
-      const players = (room.players || []).map((p) => (p.openid === event.target ? { ...p, out: true } : p));
+      const players = (room.players || []).map((p) => (p.openid === event.target ? { ...p, out: true, deadRole: sec.roles[p.openid] || 'villager' } : p));
       const alive = wolfAliveOf({ ...room, players });
       const wolvesAlive = alive.filter((p) => sec.roles[p.openid] === 'wolf').length;
       const announce = {
@@ -950,7 +958,7 @@ exports.handle = async (event, realOpenid) => {
       const outId = top[0];
       const t = (room.players || []).find((p) => p.openid === outId);
       if (!t || t.out) return { ok: false, msg: '票选目标无效' };
-      const players = (room.players || []).map((p) => (p.openid === outId ? { ...p, out: true } : p));
+      const players = (room.players || []).map((p) => (p.openid === outId ? { ...p, out: true, deadRole: sec.roles[p.openid] || 'villager' } : p));
       const alive = wolfAliveOf({ ...room, players });
       const wolvesAlive = alive.filter((p) => sec.roles[p.openid] === 'wolf').length;
       const announce = { type: 'out', round: room.round, nick: t.nick, roleName: WOLF_NAMES[sec.roles[outId]] || '平民' };
@@ -1095,7 +1103,7 @@ exports.handle = async (event, realOpenid) => {
       // 机器人是上一局退出者的占位，人早就走了：下一局直接剔除，否则他永远不点准备，房主开不了局
       if (room.gameType === 'spy' || room.gameType === 'wolf') {
         const players = room.players.filter((p) => !p.bot)
-          .map((p) => ({ ...p, ready: false, out: false, spectator: !!p.spectator && !p.lateJoin, lateJoin: false }));
+          .map((p) => ({ ...p, ready: false, out: false, deadRole: '', spectator: !!p.spectator && !p.lateJoin, lateJoin: false }));
         await rooms.doc(event.roomId).update({
           data: { players, status: 'waiting', round: 0, reveal: _.remove(), announce: _.remove(), publicLog: _.remove(), nightVer: _.remove(), votes: _.set({}), voting: false, lastVote: _.remove(), voteLog: _.remove() },
         });

@@ -99,7 +99,7 @@
 
     <!-- 阶段卡：白天/黑夜大字 + 黑夜行动说明（终局只给房主留复制战报，不显示标题） -->
     <view class="card phase-card {{status === 'day' ? 'p-day' : ''}}" wx:if="{{status === 'night' || status === 'day' || (status === 'finished' && isHost)}}">
-      <view class="ph-big" wx:if="{{status !== 'finished'}}">{{status === 'night' ? '🌙 第 ' + round + ' 夜 · 天黑请闭眼' : '☀️ 第 ' + round + ' 天 · 天亮请睁眼'}}</view>
+      <view class="ph-big" wx:if="{{status === 'night'}}">{{status === 'night' ? '🌙 第 ' + round + ' 夜 · 天黑请闭眼' : '☀️ 第 ' + round + ' 天 · 天亮请睁眼'}}</view>
       <view wx:if="{{status === 'finished' && isHost}}" class="copy-link copy-link-lone" bindtap="copyReport">📋 复制战报发到群里</view>
       <!-- 主持词全文：所有人可见（只有流程 + 已公开的死讯），复制发群只给上帝 -->
       <block wx:if="{{hostScript}}">
@@ -110,14 +110,60 @@
       <block wx:if="{{!isHost}}">
         <view class="ph-ann" wx:if="{{announceText && !hostScript}}">{{announceText}}</view>
         <view class="ph-sub" wx:if="{{status === 'night'}}">对应角色在小程序里悄悄行动</view>
-        <view class="ph-sub" wx:if="{{status === 'day'}}">{{iAmSpectator ? '大家讨论投票中 · 旁观者不投票' : '讨论发言 · 点你要放逐的人投票（可改票）'}}</view>
-        <view class="copy-link" wx:if="{{!iAmSpectator}}" bindtap="showLog">📜 每一轮记录（{{gameLog.length}}）</view>
+        <!-- 玩家的「讨论发言 · 投票」说明放到投票按钮的第二行；这里只留给旁观者 -->
+        <view class="ph-sub" wx:if="{{status === 'day' && iAmSpectator}}">大家讨论投票中 · 旁观者不投票</view>
+        <!-- 白天有「昨夜发生了什么」卡片时，记录入口挪到那张卡的右上角 -->
+        <view class="copy-link" wx:if="{{!iAmSpectator && !(status === 'day' && lastNight)}}" bindtap="showLog">📜 每一轮记录（{{gameLog.length}}）</view>
       </block>
     </view>
 
 
+    <!-- 天亮后：昨夜实况，所有人可见。上帝/旁观者看得到预言家验了谁，玩家只知道验没验 -->
+    <view class="card hb-night" wx:if="{{status === 'day' && lastNight}}">
+      <view class="hb-nt"><text>🌙 昨夜发生了什么</text><text class="hb-log" bindtap="showLog">📜</text></view>
+      <block wx:if="{{lastNight.full}}">
+        <view class="hb-line" wx:if="{{lastNight.kill}}">🔪 被刀：{{lastNight.kill}}{{lastNight.saved ? '（被女巫救了）' : ''}}</view>
+        <block wx:else>
+          <view class="hb-line">🔪 狼人空刀</view>
+          <!-- 空刀只有一种原因：活着的狼都退出了、由托管代打（托管不动刀）。上帝/旁观者看得到是谁；玩家只给通用说明，免得暴露托管是狼 -->
+          <view class="hb-line hb-dim hb-why">{{emptyKillWhy}}</view>
+        </block>
+        <view class="hb-line" wx:if="{{lastNight.saved}}">💊 女巫救了 {{lastNight.saved}}</view>
+        <view class="hb-line" wx:if="{{lastNight.poison}}">☠️ 女巫毒了 {{lastNight.poison}}</view>
+        <view class="hb-line" wx:if="{{lastNight.seerTarget}}">🔮 预言家已验 {{lastNight.seerTarget}} → {{lastNight.seerIsWolf ? '狼人 🐺' : '好人 🙂'}}</view>
+        <view class="hb-line" wx:elif="{{lastNight.seerChecked}}">🔮 预言家已查验了一名玩家的身份</view>
+        <view class="hb-line hb-dim" wx:else>🔮 预言家昨夜没有查验</view>
+      </block>
+      <view class="hb-line hb-dim" wx:else>这一夜是旧版本结算的，只有倒牌信息；下一夜起会显示谁被刀、谁被救</view>
+      <view class="hb-line hb-dead">🪦 倒牌：{{lastNight.deaths.length ? lastNight.deaths : '平安夜'}}</view>
+    </view>
+
+    <!-- 对局中的玩家网格：所有人可见（票数 / 出局）。上帝、旁观者看全员身份；玩家只看到死人的身份 + 自己的「我」 -->
+    <view class="card" wx:if="{{status !== 'waiting' && (status !== 'finished' || isHost || iAmSpectator)}}">
+      <view class="sec-title">{{status === 'day' ? '🗳 投票情况' : '👥 玩家'}}（{{players.length}}）<text class="muted" wx:if="{{spectators.length}}"> · 👀 {{spectators.length}} 人旁观</text></view>
+      <view class="players game-players">
+        <view class="player {{item.out ? 'out' : ''}}" wx:for="{{players}}" wx:key="openid"
+          data-openid="{{item.openid}}" data-nick="{{item.nick}}" data-out="{{item.out}}" bindtap="onPlayerTap">
+          <view class="host-badge" wx:if="{{item.isHost}}">上帝</view>
+          <view class="avatar">
+            <image wx:if="{{item.avatar}}" class="avatar-img" src="{{item.avatar}}" mode="aspectFill" />
+            <block wx:else>{{item.nick[0]}}</block>
+          </view>
+          <view class="id-tag id-{{godRoles[item.openid].role}}" wx:if="{{godRoles[item.openid]}}">{{godRoles[item.openid].name}}</view>
+          <view class="id-tag id-{{item.deadRole}}" wx:elif="{{item.out && item.deadRole}}">{{roleTexts[item.deadRole] || item.deadRole}}</view>
+          <view class="id-tag id-me" wx:elif="{{item.openid === openid && !isHost}}">我</view>
+          <view class="pname">{{item.nick}}<text wx:if="{{item.bot}}" class="bot-tag">托管</text></view>
+          <view class="tomb" wx:if="{{item.out}}">🪦</view>
+          <view class="votebadge" wx:if="{{status === 'day' && !item.out && dayTally[item.openid]}}">{{dayTally[item.openid]}}票</view>
+        </view>
+      </view>
+    </view>
+
     <!-- 玩家白天：投票按钮（点开弹框选人,对齐卧底/剧本杀） -->
-    <button wx:if="{{!isHost && !iAmSpectator && status === 'day' && !myOut}}" hover-class="none" class="btn vote-open-btn" bindtap="showVoteSheet">🗳 投票放逐{{myDayVote ? '（已投,可改）' : ''}}</button>
+    <button wx:if="{{!isHost && !iAmSpectator && status === 'day' && !myOut}}" hover-class="none" class="btn vote-open-btn" bindtap="showVoteSheet">
+      <view class="vo-main">🗳 投票放逐{{myDayVote ? '（已投,可改）' : ''}}</view>
+      <view class="vo-sub">讨论发言 · 点你要放逐的人投票（可改票）</view>
+    </button>
 
     <!-- 主持台：夜晚行动实况 + 白天投票（上帝 + 旁观者可见；旁观者另在玩家网格上看身份） -->
     <view class="card host-board" wx:if="{{(isHost || iAmSpectator) && status !== 'waiting'}}">
@@ -139,7 +185,12 @@
 
     <!-- 我的身份卡（玩家）：图腾卡背,长按翻开角色牌 -->
     <view class="card word-card" wx:if="{{status !== 'waiting' && !isHost && !iAmSpectator}}">
-      <view class="sec-title">我的身份{{myOut ? '（已出局 👻）' : ''}}</view>
+      <!-- 标题后面跟一个小头像 + 昵称：这张牌是谁的 -->
+      <view class="sec-title id-title"><text>我的身份{{myOut ? '（已出局 👻）' : ''}}</text>
+        <image wx:if="{{meAvatar}}" class="id-owner-av" src="{{meAvatar}}" mode="aspectFill" />
+        <text wx:else class="id-owner-av id-owner-ph">{{meNick[0]}}</text>
+        <text class="id-owner-nick">{{meNick}}</text>
+      </view>
       <!-- 页面上只放一张盖着的小卡（和卧底词卡一样大），点一下弹出大卡翻开看身份（见页面底部 peek-mask） -->
       <view class="idcard" id="roleCard" bindtap="toggleCard">
         <view class="id-inner">
@@ -147,7 +198,7 @@
             <image class="id-img" src="{{backUrl || '/assets/games/th_wolf_back.jpg'}}" mode="aspectFill"></image>
           </view>
         </view>
-        <view class="id-hint">点击查看你的身份</view>
+        <view class="id-hint">点击查看</view>
       </view>
     </view>
 
@@ -155,25 +206,6 @@
     <view class="card" wx:if="{{role === 'seer' && status !== 'waiting' && seerLog.length}}">
       <view class="sec-title">🔮 查验记录（只有你能看到）</view>
       <view class="board-line" wx:for="{{seerLog}}" wx:key="round">第 {{item.round}} 夜：{{item.nick}} — <text class="{{item.isWolf ? 'chk-wolf' : 'chk-good'}}">{{item.isWolf ? '狼人 🐺' : '好人 🙂'}}</text></view>
-    </view>
-
-    <!-- 上帝 / 旁观者：玩家网格（直观看投票票数 / 出局；旁观者额外看身份） -->
-    <view class="card" wx:if="{{status !== 'waiting' && (isHost || iAmSpectator)}}">
-      <view class="sec-title">{{status === 'day' ? '🗳 投票情况' : '👥 玩家'}}（{{players.length}}）<text class="muted" wx:if="{{spectators.length}}"> · 👀 {{spectators.length}} 人旁观</text></view>
-      <view class="players game-players">
-        <view class="player {{item.out ? 'out' : ''}}" wx:for="{{players}}" wx:key="openid"
-          data-openid="{{item.openid}}" data-nick="{{item.nick}}" data-out="{{item.out}}" bindtap="onPlayerTap">
-          <view class="host-badge" wx:if="{{item.isHost}}">上帝</view>
-          <view class="avatar">
-            <image wx:if="{{item.avatar}}" class="avatar-img" src="{{item.avatar}}" mode="aspectFill" />
-            <block wx:else>{{item.nick[0]}}</block>
-          </view>
-          <view class="pname">{{item.nick}}<text wx:if="{{item.bot}}" class="bot-tag">托管</text></view>
-          <view class="god-tag" wx:if="{{iAmSpectator && godRoles[item.openid]}}">{{godRoles[item.openid]}}</view>
-          <view class="tomb" wx:if="{{item.out}}">🪦</view>
-          <view class="votebadge" wx:if="{{status === 'day' && !item.out && dayTally[item.openid]}}">{{dayTally[item.openid]}}票</view>
-        </view>
-      </view>
     </view>
 
     <!-- 夜晚：角色面板 -->
@@ -187,10 +219,8 @@
           <button class="btn" bindtap="openKillPick">{{myTargetNick ? '改目标（现选：' + myTargetNick + '）' : '🔪 选择今晚要刀的人'}}</button>
           <button class="btn kill-confirm" wx:if="{{night.wolfCount <= 1 && myTargetNick}}" bindtap="confirmKill">确认刀「{{myTargetNick}}」</button>
           <!-- 刀自己人 / 意见不一致的提示：悬浮在屏幕顶部（见页面底部 wolf-float） -->
-          <!-- 定刀倒计时：大数字每秒弹一下 -->
-          <view class="kill-cd {{wolfSplit ? 'split' : ''}}" wx:if="{{killCountdown > 0}}">
-            <view class="cd-num" wx:for="{{[killCountdown]}}" wx:key="*this">{{item}}</view>
-            <view class="cd-label">秒后定刀{{wolfSplit ? '' : '「' + myTargetNick + '」'}} · 改选会重新计时</view>
+          <!-- 定刀倒计时：数字悬浮在屏幕顶部（wolf-float），这里只留「立即定刀」按钮 -->
+          <view class="kill-cd" wx:if="{{killCountdown > 0}}">
             <button class="btn kill-confirm cd-now" bindtap="confirmKillNow">不等了，立即定刀{{wolfSplit ? (night.lead ? '「' + night.lead + '」' : '') : '「' + myTargetNick + '」'}}</button>
           </view>
           <view class="muted center wolf-hint" wx:elif="{{night.wolfCount > 1 && myTargetNick}}">已选，等狼队友一起选定</view>
@@ -263,8 +293,9 @@
         <view class="log-item {{it.type}}" wx:for="{{gameLog}}" wx:key="index" wx:for-item="it">
           <view class="log-round">第 {{it.round}} {{it.type === 'night' ? '夜' : '天'}}</view>
           <block wx:if="{{it.type === 'night'}}">
-            <view class="log-line" wx:if="{{!it.pub}}">🐺 狼人{{it.kill ? '刀了 ' + it.kill : '空刀'}}</view>
+            <view class="log-line" wx:if="{{!it.pub || it.full}}">🐺 狼人{{it.kill ? '刀了 ' + it.kill : '空刀'}}</view>
             <view class="log-line" wx:if="{{it.seerTarget}}">🔮 预言家验 {{it.seerTarget}} → {{it.seerIsWolf ? '狼人🐺' : '好人🙂'}}</view>
+            <view class="log-line" wx:elif="{{it.pub && it.full}}">🔮 预言家{{it.seerChecked ? '查验了一名玩家' : '没有查验'}}</view>
             <view class="log-line" wx:if="{{it.saved}}">🧪 女巫救了 {{it.saved}}</view>
             <view class="log-line" wx:if="{{it.poison}}">🧪 女巫毒了 {{it.poison}}</view>
             <view class="log-line log-dead">☠️ 倒牌：{{it.deaths.length ? it.deaths : '平安夜'}}</view>
@@ -320,7 +351,11 @@
 </view>
 
 <!-- 狼人选刀提示：悬浮在屏幕顶部，不挡点击；只在夜里选刀阶段出现 -->
-<view class="wolf-float" wx:if="{{mode === 'room' && status === 'night' && role === 'wolf' && night && !night.done && (mateActs.length || wolfMateWarn || wolfSplit)}}">
+<view class="wolf-float" wx:if="{{mode === 'room' && status === 'night' && role === 'wolf' && night && !night.done && (killCountdown > 0 || mateActs.length || wolfMateWarn || wolfSplit)}}">
+  <view class="kill-cd-bar {{wolfSplit ? 'split' : ''}}" wx:if="{{killCountdown > 0}}">
+    <view class="cd-num" wx:for="{{[killCountdown]}}" wx:key="*this">{{item}}</view>
+    <view class="cd-label">秒后定刀{{wolfSplit ? (night.lead ? '「' + night.lead + '」' : '') : '「' + myTargetNick + '」'}}<text class="cd-sub">改选会重新计时</text></view>
+  </view>
   <view class="mate-act" wx:for="{{mateActs}}" wx:key="id">{{item.text}}</view>
   <view class="wolf-split" wx:if="{{wolfMateWarn}}">
     <view class="ws-title">🐺 刀的是自己人！</view>

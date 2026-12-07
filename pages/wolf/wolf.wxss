@@ -118,7 +118,7 @@
 
 
 /* ── 身份卡：图腾卡背,长按翻开木刻角色牌 ── */
-.idcard { position: relative; width: 260rpx; height: 368rpx; margin: 20rpx auto 6rpx;
+.idcard { position: relative; width: 130rpx; height: 184rpx; margin: 12rpx auto 4rpx;
   perspective: 1400rpx; }
 /* 内层随点击绕 Y 轴翻 180° */
 .id-inner { position: absolute; inset: 0; transform-style: preserve-3d;
@@ -337,15 +337,20 @@
 .wolf-split + .wolf-split { margin-top: 14rpx; }
 .ws-title { font-size: 28rpx; font-weight: 800; color: #ff6b81; }
 .ws-sub { margin-top: 6rpx; font-size: 23rpx; line-height: 1.5; color: #f3c9d1; }
-.kill-cd { margin-top: 20rpx; display: flex; flex-direction: column; align-items: center; }
-.cd-num { width: 120rpx; height: 120rpx; line-height: 120rpx; border-radius: 50%; text-align: center;
-  font-size: 64rpx; font-weight: 900; color: #fff;
+.kill-cd { margin-top: 20rpx; }
+/* 顶部悬浮的倒计时条：左数字右说明 */
+.kill-cd-bar { display: flex; align-items: center; margin-bottom: 14rpx; padding: 14rpx 22rpx; border-radius: 16rpx;
+  background: rgba(40,28,64,0.95); border: 1rpx solid rgba(224,72,95,0.7); box-shadow: 0 10rpx 30rpx rgba(0,0,0,0.5); }
+.kill-cd-bar.split { border-color: rgba(255,179,71,0.8); }
+.cd-num { flex-shrink: 0; width: 84rpx; height: 84rpx; line-height: 84rpx; border-radius: 50%; text-align: center;
+  font-size: 44rpx; font-weight: 900; color: #fff;
   background: radial-gradient(circle at 35% 30%, #e0485f, #8f1f33);
-  box-shadow: 0 0 0 6rpx rgba(224,72,95,0.25), 0 8rpx 30rpx rgba(224,72,95,0.45);
+  box-shadow: 0 0 0 5rpx rgba(224,72,95,0.25), 0 6rpx 20rpx rgba(224,72,95,0.45);
   animation: cdPop 0.9s ease-out; }
-.kill-cd.split .cd-num { background: radial-gradient(circle at 35% 30%, #ffb347, #c9711a);
-  box-shadow: 0 0 0 6rpx rgba(255,179,71,0.25), 0 8rpx 30rpx rgba(255,179,71,0.45); }
-.cd-label { margin-top: 12rpx; font-size: 24rpx; color: #cfc6e4; }
+.kill-cd-bar.split .cd-num { background: radial-gradient(circle at 35% 30%, #ffb347, #c9711a);
+  box-shadow: 0 0 0 5rpx rgba(255,179,71,0.25), 0 6rpx 20rpx rgba(255,179,71,0.45); }
+.cd-label { flex: 1; margin-left: 20rpx; font-size: 28rpx; font-weight: 700; color: #fff; }
+.cd-sub { display: block; margin-top: 4rpx; font-size: 22rpx; font-weight: 400; color: #cfc6e4; }
 @keyframes cdPop { 0% { transform: scale(1.5); opacity: 0.2; } 30% { transform: scale(0.95); opacity: 1; } 100% { transform: scale(1); } }
 @keyframes wsShake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-10rpx); } 75% { transform: translateX(10rpx); } }
 .vt-mate { margin-left: 8rpx; padding: 0 10rpx; border-radius: 999rpx; font-size: 18rpx; font-weight: 700;
@@ -355,4 +360,33 @@
   font-size: 28rpx; font-weight: 700; color: #fff; background: rgba(40,28,64,0.95);
   border: 1rpx solid rgba(196,77,255,0.6); box-shadow: 0 10rpx 30rpx rgba(0,0,0,0.5);
   animation: wsDrop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
-.cd-now { width: 100%; margin-top: 18rpx; }
+.cd-now { width: 100%; }
+
+/* 上帝/旁观者：压在头像底部的身份标签（同卧底的上帝视角） */
+.id-tag { position: absolute; left: 50%; top: 70rpx; z-index: 3; transform: translateX(-50%);
+  white-space: nowrap; font-size: 19rpx; font-weight: 700; line-height: 1.5; padding: 0 10rpx; border-radius: 999rpx;
+  color: #2c2244; background: #e9dcc4; box-shadow: 0 2rpx 8rpx rgba(0,0,0,0.45); }
+.id-tag.id-wolf { color: #fff; background: #ff4f6d; }
+.id-tag.id-seer { color: #fff; background: #4a7dff; }
+.id-tag.id-witch { color: #fff; background: #9b4dff; }
+
+/* 主持台：天亮后的昨夜实况 */
+.hb-night { border: 1rpx solid rgba(196,77,255,0.45); animation: wsDrop 0.35s ease-out; }
+.hb-nt { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8rpx; font-size: 26rpx; font-weight: 800; color: #e3c8ff; }
+.hb-dead { color: #ff8fa3; font-weight: 700; }
+
+/* 「我的身份」后面的小头像 + 昵称 */
+.id-title { display: flex; align-items: center; line-height: 1.4; }
+.id-owner-av { display: block; width: 1.9vh; height: 1.9vh; margin-left: 14rpx; border-radius: 50%; overflow: hidden; flex-shrink: 0; }
+.id-owner-ph { line-height: 1.9vh; text-align: center; font-size: 1.2vh; color: #fff;
+  background: linear-gradient(135deg, #ff7a45, #ffb347); }
+.id-owner-nick { margin-left: 8rpx; font-size: 1.9vh; line-height: 1.4; font-weight: 400; color: #cfc6e4; }
+.id-tag.id-me { color: #fff; background: #3fae6a; }
+.hb-why { margin-top: 0; padding-left: 44rpx; font-size: 22rpx; line-height: 1.6; }
+.hb-log { padding: 4rpx 10rpx; font-size: 34rpx; line-height: 1; }
+/* 投票按钮：第二排小字说明 */
+.vote-open-btn { padding: 1.4vh 0; line-height: 1.4; }
+.vote-open-btn .vo-main { font-size: 2vh; }   /* 和原来的按钮字一样大 */
+.vote-open-btn .vo-sub { margin-top: 2rpx; font-size: 19rpx; font-weight: 400; color: rgba(255,255,255,0.72); }
+/* 白天没有大标题了，主持词（昨夜：… / 遗言）放大到和标题一样 */
+.phase-card.p-day .ph-script { font-size: 34rpx; font-weight: 900; letter-spacing: 3rpx; line-height: 1.6; color: #ffd9a8 !important; margin-top: 0; }

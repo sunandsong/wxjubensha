@@ -223,3 +223,4 @@
 </view>
 
 <id-switch />
+<profile-sheet id="profileSheet" />

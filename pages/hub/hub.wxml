@@ -70,42 +70,12 @@
     </view>
   </view>
 
-  <!-- 资料弹窗：头像 / 昵称 / 性别同屏，全部可留空。
-       只有用户自己点「Hi，昵称」才会打开 —— 任何游戏流程都不自动弹。
-       2026-11-23 第一次打回「登录环节需提供可取消按钮、不得反复弹窗或强制登录」，
-       改成「可跳过的一次性弹窗」后 2026-11-27 又被判强制登录，于是彻底不弹，
-       改用首页小手引导（.ub-tip）。别再往任何流程里塞这个弹窗。 -->
-  <!-- 别给遮罩加 bindtap、也别给卡片加 catchtap：catchtap 会把卡片内的点击全吃掉，
-       open-type="chooseAvatar" 的头像按钮和 type="nickname" 的输入框就都失灵了
-       （1.2.7 为了「点遮罩关闭」加过一次，直接把微信头像昵称授权弄挂了）。
-       取消出口有底部那个整宽按钮就够了。 -->
-  <view class="login-mask" wx:if="{{needLogin}}" catchtouchmove="noop">
-    <view class="login-card">
-      <view class="login-brand">群本玩</view>
-      <view class="login-sub">用微信头像和昵称，点一下就好</view>
-
-      <button class="login-avatar" open-type="chooseAvatar" bind:chooseavatar="onLoginAvatar">
-        <image wx:if="{{loginAvatar}}" class="la-img" src="{{loginAvatar}}" mode="aspectFill" />
-        <view wx:else class="la-ph">＋ 头像</view>
-      </button>
-
-      <input class="login-input" type="nickname" placeholder="点这里填昵称" placeholder-class="login-ph"
-        value="{{loginNick}}" bindinput="onLoginNick" bindblur="onLoginNick" maxlength="8" />
-
-      <view class="login-gender">
-        <view class="lg-opt {{loginGender === 'm' ? 'on' : ''}}" data-g="m" bindtap="pickLoginGender">♂ 男生</view>
-        <view class="lg-opt {{loginGender === 'f' ? 'on' : ''}}" data-g="f" bindtap="pickLoginGender">♀ 女生</view>
-      </view>
-
-      <button class="login-btn" bindtap="loginDone" disabled="{{loginUploading}}">
-        {{loginUploading ? '头像上传中…' : '保存'}}
-      </button>
-
-      <!-- 「可取消/拒绝」的出口。叉号按要求去掉了，这里就是唯一显眼的取消按钮，
-           所以做成正经按钮而不是小字链接 —— 审核要的是「显著有效」 -->
-      <button class="login-cancel" bindtap="closeLogin">取消</button>
-    </view>
-  </view>
+  <!-- 资料弹窗：本体在 components/profile-sheet（建房/准备前也用它）。
+       审核史：2026-11-23「登录环节需提供可取消按钮、不得反复弹窗或强制登录」打回，
+       2026-11-27「进游戏前弹窗」又被判强制登录。所以：进页面、进游戏都不自动弹；
+       只在用户点「Hi，昵称」、或主动点「建房/准备」且还是默认昵称时才弹，并且始终有取消按钮。
+       卡片别加 catchtap（会吃掉头像按钮/昵称输入框的点击，1.2.7 踩过）。 -->
+  <profile-sheet id="profileSheet" />
 
 
   <!-- 意见反馈：选类型 + 可选一句话，走 track('feedback') 存进 jbsEvents，不另建集合 -->

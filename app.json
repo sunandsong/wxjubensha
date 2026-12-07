@@ -20,7 +20,8 @@
     "backgroundTextStyle": "light"
   },
   "usingComponents": {
-    "id-switch": "/components/id-switch/id-switch"
+    "id-switch": "/components/id-switch/id-switch",
+    "profile-sheet": "/components/profile-sheet/profile-sheet"
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json",

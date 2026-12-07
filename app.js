@@ -225,30 +225,15 @@ App({
     return this.callGame({ action: 'join', roomCode: String(s.roomCode), nick, avatar }).catch(() => {});
   },
 
-  // 点「准备」/「创建房间」前：还是默认昵称就必须先改名。返回 true = 可以继续
-  // what：弹框里的动作名，默认「准备」；建房传「建房」
+  // 点「准备」/「建房」前：还是默认昵称就弹资料窗（components/profile-sheet）必须填昵称。
+  // what：动作名，用在提示语和保存按钮上。返回 true = 可以继续
   requireNick(what = '准备') {
     if (this.globalData.testUid || !this.isDefaultNick()) return Promise.resolve(true);
-    return new Promise((resolve) => {
-      wx.showModal({
-        title: '先起个昵称再' + what,
-        editable: true,
-        placeholderText: '最多 8 个字，让大家认得你',
-        confirmText: what,
-        success: async (r) => {
-          const nick = ((r.confirm && r.content) || '').trim().slice(0, 8);
-          if (!nick) {
-            if (r.confirm) wx.showToast({ title: '昵称不能为空', icon: 'none' });
-            return resolve(false);
-          }
-          wx.setStorageSync('nick', nick);
-          wx.setStorageSync('nickSet', 1);
-          await this.syncProfileToRoom();
-          resolve(true);
-        },
-        fail: () => resolve(false),
-      });
-    });
+    const pages = getCurrentPages();
+    const page = pages[pages.length - 1];
+    const sheet = page && page.selectComponent && page.selectComponent('#profileSheet');
+    if (!sheet) return Promise.resolve(true);   // 页面没放弹窗就不拦，别把人卡死
+    return sheet.open({ sub: `先起个昵称再${what}，让大家认得你`, confirmText: `保存并${what}`, required: true });
   },
 
   // 还在用默认头像（没自己设过）

@@ -1,0 +1,27 @@
+<view class="login-mask" wx:if="{{show}}" catchtouchmove="noop">
+  <view class="login-card">
+    <view class="login-brand">群本玩</view>
+    <view class="login-sub">{{sub}}</view>
+
+    <button class="login-avatar" open-type="chooseAvatar" bind:chooseavatar="onAvatar">
+      <image wx:if="{{avatar}}" class="la-img" src="{{avatar}}" mode="aspectFill" />
+      <view wx:else class="la-ph">＋ 头像</view>
+    </button>
+
+    <input class="login-input" type="nickname" placeholder="点这里填昵称" placeholder-class="login-ph"
+      value="{{nick}}" bindinput="onNick" bindblur="onNick" maxlength="8" />
+
+    <view class="login-gender">
+      <view class="lg-opt {{gender === 'm' ? 'on' : ''}}" data-g="m" bindtap="pickGender">♂ 男生</view>
+      <view class="lg-opt {{gender === 'f' ? 'on' : ''}}" data-g="f" bindtap="pickGender">♀ 女生</view>
+    </view>
+
+    <button class="login-btn" bindtap="done" disabled="{{uploading}}">
+      {{uploading ? '头像上传中…' : confirmText}}
+    </button>
+
+    <!-- 「可取消/拒绝」的出口。叉号按要求去掉了，这里就是唯一显眼的取消按钮，
+         所以做成正经按钮而不是小字链接 —— 审核要的是「显著有效」 -->
+    <button class="login-cancel" bindtap="cancel">取消</button>
+  </view>
+</view>

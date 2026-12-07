@@ -64,7 +64,6 @@ Page({
     ],
     // 资料弹窗：只有用户自己点「Hi，昵称」才打开，任何流程都不会自动弹（审核红线）
     needNickTip: false,
-    needLogin: false, loginNick: '', loginAvatar: '', loginGender: '', loginUploading: false,
   },
 
   // 云图加载完成 → 淡入盖过缩略图
@@ -166,21 +165,12 @@ Page({
     }
   },
 
-  // 点「Hi，昵称」→ 打开同一个资料弹窗改头像昵称，带上当前值
+  // 点「Hi，昵称」→ 打开资料弹窗（components/profile-sheet，建房/准备前也用它）
   editProfile() {
     if (app.getTestUid()) return;
-    this.setData({
-      needLogin: true,
-      loginAvatar: app.isDefaultAvatar() ? '' : wx.getStorageSync('avatar'),
-      loginNick: wx.getStorageSync('nick') || '',
-      loginGender: wx.getStorageSync('gender') || '',
+    this.selectComponent('#profileSheet').open().then((saved) => {
+      if (saved) this.onShow();          // 顺手刷新昵称/头像和小手提示
     });
-  },
-
-  // 关掉资料弹窗。弹窗现在只由用户自己点「Hi，昵称」打开，关掉就是关掉。
-  closeLogin() {
-    app.track('profile_close', { action: 'skip' });
-    this.setData({ needLogin: false });
   },
 
   // ── 关于我们 ──
@@ -214,36 +204,7 @@ Page({
     wx.setClipboardData({ data: MAIL, success: () => wx.showToast({ title: '邮箱已复制', icon: 'none' }) });
   },
 
-  // ── 资料设置：头像 → 昵称 → 性别，每步可跳过 ──
   noop() {},
-  onLoginAvatar(e) {
-    const tmp = e.detail.avatarUrl;
-    // 预览一直用本地临时图（不换 src，避免上传成功后切云端链接重新加载时闪一下）
-    this.setData({ loginAvatar: tmp, loginUploading: true });
-    wx.setStorageSync('avatar', tmp);   // 先兜底存本地路径
-    app.uploadFile({ filePath: tmp }).then((r) => {
-      this._avatarFid = r.fileID;         // 真正的 fileID 留到 loginDone 时落库
-      wx.setStorageSync('avatar', r.fileID);
-      this.setData({ loginUploading: false });
-    }).catch(() => {
-      this.setData({ loginUploading: false });   // 上传失败：storage 里已是本地路径，兜底可用
-    });
-  },
-  onLoginNick(e) { this.setData({ loginNick: e.detail.value }); },
-  pickLoginGender(e) { this.setData({ loginGender: e.currentTarget.dataset.g }); },
-
-  loginDone() {
-    if (this.data.loginUploading) return wx.showToast({ title: '头像上传中…', icon: 'none' });
-    const nick = (this.data.loginNick || '').trim().slice(0, 8);
-    // 昵称、头像、性别全都可以留空：空着就沿用 ensureProfile 补的默认值，照样进得去
-    if (nick) { wx.setStorageSync('nick', nick); wx.setStorageSync('nickSet', 1); }
-    app.track('profile_close', { action: nick ? 'done' : 'empty' });
-    if (this.data.loginGender) wx.setStorageSync('gender', this.data.loginGender);
-    app.ensureProfile();
-    app.syncProfileToRoom();
-    this.setData({ needLogin: false });
-    this.onShow();                      // 顺手刷新昵称/头像和小手提示
-  },
 
   // ── 悬浮钮：有房回房，没房快速进房 ──
   fabTap() {

@@ -81,16 +81,19 @@ function loadApp(storage = {}) {
 function profileGateHasExit() {
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/hub/hub.wxml'), 'utf8');
   const js = fs.readFileSync(path.join(ROOT, 'pages/hub/hub.js'), 'utf8');
+  // 弹窗本体在公共组件里（首页 / 建房前 / 准备前共用）
+  const sheet = fs.readFileSync(path.join(ROOT, 'components/profile-sheet/profile-sheet.wxml'), 'utf8');
+  assert.ok(/<profile-sheet id="profileSheet"/.test(wxml), '首页要放 <profile-sheet id="profileSheet" />');
 
   // 出口可以是叉号也可以是取消按钮，但至少得有一个、且不能挂 wx:if 藏起来
-  const exits = wxml.split('\n').filter((l) => /class="(login-close|login-cancel|login-skip)"/.test(l));
+  const exits = sheet.split('\n').filter((l) => /class="(login-close|login-cancel|login-skip)"/.test(l));
   assert.ok(exits.length, '资料弹窗必须有取消出口（login-cancel / login-close / login-skip）');
   for (const line of exits) {
     assert.ok(!/wx:if/.test(line), `取消出口不能挂 wx:if —— 任何情况下都要能关掉：${line.trim()}`);
   }
   // 反过来守一条：弹窗卡片不能挂 catchtap，否则会把 chooseAvatar 按钮和
   // nickname 输入框的点击全吃掉（1.2.7 真这么干过，微信头像昵称直接失灵）
-  const card = wxml.split('\n').find((l) => l.includes('class="login-card"')) || '';
+  const card = sheet.split('\n').find((l) => l.includes('class="login-card"')) || '';
   assert.ok(!/catchtap|catch:tap/.test(card), 'login-card 不能挂 catchtap，会吃掉头像/昵称按钮的点击');
 
   // 2026-11-27 又栽一次：进游戏前弹昵称窗，审核还是判「强制登录」。

@@ -120,13 +120,13 @@
 
     <!-- 游戏中 -->
     <block wx:if="{{status === 'playing'}}">
-      <view class="pg-title" wx:if="{{!isHost}}">第 {{round}} 轮</view>
+      <view class="pg-title" wx:if="{{!isHost}}">第 {{round}} 轮<text class="pg-wait" wx:if="{{!iAmSpectator && !voting}}">描述完等主持人开启投票</text></view>
       <view class="pg-narr" wx:if="{{!isHost}}">有一个人，拿到的词不一样</view>
 
-      <!-- 房主主持词：含每轮随机描述顺序，复制发群 -->
-      <view class="card host-script-card" wx:if="{{isHost && hostScript}}">
+      <!-- 主持词：含每轮随机描述顺序，所有人可见（顺序按局号种子洗，人人一致）；复制发群只给主持人 -->
+      <view class="card host-script-card" wx:if="{{hostScript}}">
         <view class="host-script">{{hostScript}}</view>
-        <view class="copy-link" bindtap="copyHostScript">📋 复制主持词发到群里</view>
+        <view class="copy-link" wx:if="{{isHost}}" bindtap="copyHostScript">📋 复制主持词发到群里</view>
       </view>
 
       <!-- 旁观者：上帝视角（所有人的词 + 谁是卧底） -->
@@ -140,21 +140,14 @@
         <view wx:else class="muted">加载中…</view>
       </view>
 
-      <!-- 词卡：机密卡背，点击翻开（同狼人杀身份牌） -->
-      <view class="idcard {{peeking ? 'open' : ''}}" wx:if="{{!iAmSpectator && !isHost}}" bindtap="toggleWordCard">
+      <!-- 词卡：页面上只放一张盖着的小卡，点一下弹出大卡翻开看词（见页面底部 peek-mask） -->
+      <view class="idcard" id="wordCard" wx:if="{{!iAmSpectator && !isHost}}" bindtap="toggleWordCard">
         <view class="card-inner">
           <view class="id-face id-back">
             <image class="face-img" src="{{cardUrl || '/assets/games/th_spy_card.jpg'}}" mode="aspectFill" binderror="onCardErr"></image>
           </view>
-          <view class="id-face id-front">
-            <image class="face-img" src="{{cardFrontUrl || '/assets/games/th_spy_card_front.jpg'}}" mode="aspectFill" binderror="onCardFrontErr"></image>
-            <view class="wd-inner">
-              <view class="wd-label">你 的 词</view>
-              <view class="wd-word" style="font-size:{{wdSize}}rpx">{{word}}</view>
-            </view>
-          </view>
         </view>
-        <view class="id-hint {{peeking ? 'on-light' : ''}}">{{peeking ? '点击盖回' : '点击翻开 · 看完记得盖回'}}</view>
+        <view class="id-hint">点击查看你的词</view>
       </view>
       <view class="muted wc-tip" wx:if="{{!iAmSpectator && !isHost}}">描述它，但别说出这个词；卧底可能就是你自己</view>
 
@@ -187,7 +180,7 @@
       <view wx:if="{{iAmSpectator}}" class="muted center rm-count">{{voting ? '投票中 ' + votedCount + '/' + aliveCount + ' · 旁观者不投票' : '大家描述中 · 旁观者不投票'}}</view>
       <block wx:elif="{{!voting}}">
         <button wx:if="{{isHost}}" hover-class="none" class="btn start-btn" bindtap="openVoteStart">开启投票</button>
-        <view wx:else class="muted center rm-count">描述完等房主开启投票</view>
+        <!-- 玩家的「描述完等主持人开启投票」挪到顶部标题下面了 -->
       </block>
       <block wx:else>
         <button wx:if="{{!myOut && !isHost}}" hover-class="none" class="btn start-btn {{myVote ? 'btn-ghost' : ''}}" bindtap="showVoteSheet">
@@ -220,6 +213,26 @@
     <button hover-class="none" class="btn btn-ghost btn-slim" bindtap="leaveRoom">{{isHost ? '解散房间' : '退出房间'}}</button>
     </block>
   </block>
+</view>
+
+<!-- 看词弹框：大卡从小卡位置飞到屏幕中央放大并翻开；点任意处翻回、缩回小卡位置 -->
+<view class="peek-mask {{peekShow ? 'on' : ''}}" wx:if="{{peeking}}" bindtap="toggleWordCard" catchtouchmove="noop">
+  <view class="idcard idcard-big {{peekOpen ? 'open' : ''}}" style="{{peekStyle}}">
+    <view class="card-inner">
+      <view class="id-face id-back">
+        <image class="face-img" src="{{cardUrl || '/assets/games/th_spy_card.jpg'}}" mode="aspectFill"></image>
+      </view>
+      <view class="id-face id-front">
+        <image class="face-img" src="{{cardFrontUrl || '/assets/games/th_spy_card_front.jpg'}}" mode="aspectFill"></image>
+        <view class="wd-inner">
+          <view class="wd-label">你 的 词</view>
+          <view class="wd-word" style="font-size:{{wdSize * 1.8}}rpx">{{word}}</view>
+        </view>
+      </view>
+    </view>
+    <view class="id-hint on-light" wx:if="{{peekOpen}}">点任意处盖回</view>
+  </view>
+  <view class="peek-tip">描述它，但别说出这个词；卧底可能就是你自己</view>
 </view>
 
 <id-switch />

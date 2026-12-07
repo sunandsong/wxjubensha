@@ -101,15 +101,15 @@
     <view class="card phase-card {{status === 'day' ? 'p-day' : ''}}" wx:if="{{status === 'night' || status === 'day' || (status === 'finished' && isHost)}}">
       <view class="ph-big" wx:if="{{status !== 'finished'}}">{{status === 'night' ? '🌙 第 ' + round + ' 夜 · 天黑请闭眼' : '☀️ 第 ' + round + ' 天 · 天亮请睁眼'}}</view>
       <view wx:if="{{status === 'finished' && isHost}}" class="copy-link copy-link-lone" bindtap="copyReport">📋 复制战报发到群里</view>
-      <!-- 上帝:主持词全文(点复制发群) -->
-      <block wx:if="{{isHost && hostScript}}">
+      <!-- 主持词全文：所有人可见（只有流程 + 已公开的死讯），复制发群只给上帝 -->
+      <block wx:if="{{hostScript}}">
         <view class="ph-script">{{hostScript}}</view>
-        <text class="mini-btn ph-copy" bindtap="copyHostScript">📋 复制主持词</text>
+        <text wx:if="{{isHost}}" class="mini-btn ph-copy" bindtap="copyHostScript">📋 复制主持词</text>
       </block>
-      <!-- 玩家:简短说明 -->
-      <block wx:else>
-        <view class="ph-ann" wx:if="{{announceText}}">{{announceText}}</view>
-        <view class="ph-sub" wx:if="{{status === 'night'}}">天黑请闭眼 · 对应角色在小程序里悄悄行动</view>
+      <!-- 玩家:简短说明（死讯已经写在主持词里，这里不再重复） -->
+      <block wx:if="{{!isHost}}">
+        <view class="ph-ann" wx:if="{{announceText && !hostScript}}">{{announceText}}</view>
+        <view class="ph-sub" wx:if="{{status === 'night'}}">对应角色在小程序里悄悄行动</view>
         <view class="ph-sub" wx:if="{{status === 'day'}}">{{iAmSpectator ? '大家讨论投票中 · 旁观者不投票' : '讨论发言 · 点你要放逐的人投票（可改票）'}}</view>
         <view class="copy-link" wx:if="{{!iAmSpectator}}" bindtap="showLog">📜 每一轮记录（{{gameLog.length}}）</view>
       </block>

@@ -338,7 +338,8 @@ Page({
       else myVote = this._pendingTarget;                                 // 未确认,保持新目标
     }
     const mp = (this.data.players || []).find((p) => p.openid === myVote);
-    const hostScript = (this.data.isHost && (this.data.status === 'night' || this.data.status === 'day'))
+    // 主持词所有人可见（内容只有流程和已公开的死讯/放逐，不含身份）
+    const hostScript = (this.data.status === 'night' || this.data.status === 'day')
       ? this._buildHostScript() : '';
     this.setData({ actTip, myTarget: myVote, myTargetNick: mp ? mp.nick : '', hostScript });
   },

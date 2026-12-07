@@ -33,7 +33,7 @@ Page({
     myVoteNick: '',       // 我投的人昵称
     hostScript: '',       // 房主主持词（含每轮随机描述顺序）
     // 我的词
-    word: '', wdSize: 80, peeking: false,
+    word: '', wdSize: 60, peeking: false, peekOpen: false, peekShow: false, peekStyle: '',
     starting: false,
     heroUrl: '', cardUrl: '', cardFrontUrl: '',   // 云端素材
   },
@@ -218,14 +218,26 @@ Page({
     const spyNicks = room.reveal
       ? players.filter((p) => p.isSpy).map((p) => p.nick).join('、')
       : '';
-    // 房主主持词：描述顺序每轮随机（round 或存活人数变了才重洗，轮内保持稳定）
+    // 主持词（所有人可见）：描述顺序每轮随机，但用「局号+轮次+存活玩家」做种子洗牌，
+    // 主持人和每个玩家各自算出来的顺序完全一致；round 或存活的人变了才换
     let hostScript = '';
-    if (room.hostOpenid === this.data.openid && room.status === 'playing') {
-      const orderKey = (room.gameId || '') + ':' + (room.round || 1) + ':' + alivePs.length;
+    if (room.status === 'playing') {
+      const ids = alivePs.map((p) => p.openid).sort();
+      const orderKey = (room.gameId || room.roomCode || '') + ':' + (room.round || 1) + ':' + ids.join(',');
       if (!this._speakOrder || this._orderKey !== orderKey) {
-        const arr = alivePs.map((p) => p.nick);
+        let h = 2166136261;   // FNV-1a 把 orderKey 哈希成种子，再用 mulberry32 出随机数
+        for (let i = 0; i < orderKey.length; i++) { h ^= orderKey.charCodeAt(i); h = Math.imul(h, 16777619); }
+        const rand = () => {
+          h = (h + 0x6D2B79F5) | 0;
+          let t = Math.imul(h ^ (h >>> 15), 1 | h);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+        const nickOf = {};
+        alivePs.forEach((p) => { nickOf[p.openid] = p.nick; });
+        const arr = ids.map((id) => nickOf[id]);
         for (let i = arr.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
+          const j = Math.floor(rand() * (i + 1));
           [arr[i], arr[j]] = [arr[j], arr[i]];
         }
         this._speakOrder = arr;
@@ -268,7 +280,7 @@ Page({
     // 房主「再来一局」后马上开局，端上可能根本没看到 waiting，旧词就一直留着
     const newGame = room.gameId !== this._gameId;
     this._gameId = room.gameId;
-    if ((room.status === 'waiting' || newGame) && (this.data.word || this.data.godView)) this.setData({ word: '', wdSize: 80, peeking: false, godView: null });
+    if ((room.status === 'waiting' || newGame) && (this.data.word || this.data.godView)) this.setData({ word: '', wdSize: 60, peeking: false, godView: null });
     if (iAmSpectator || room.hostOpenid === this.data.openid) {
       // 旁观者和主持人：拉上帝视角（一局内词不变，拉一次即可）
       if (room.status !== 'waiting' && !this.data.godView) this._fetchGod();
@@ -320,11 +332,11 @@ Page({
   // 按字数给词卡字号：短词大、长词缩小并换行（卡面留白约 260rpx 宽）
   _wordSize(w) {
     const n = (w || '').length;
-    if (n <= 2) return 80;
-    if (n === 3) return 68;
-    if (n === 4) return 56;
-    if (n <= 6) return 44;
-    return 36;
+    if (n <= 2) return 60;
+    if (n === 3) return 52;
+    if (n === 4) return 44;
+    if (n <= 6) return 34;
+    return 28;
   },
 
   async toggleReady() {
@@ -423,20 +435,57 @@ Page({
   },
 
   // 词卡：点击翻开/盖回（同狼人杀身份牌）；本地还没词就现场补取一次
+  // 看词弹框（FLIP 动画）：
+  //   打开：大卡先摆在小卡的位置、同样大小 → 飞到屏幕中央放大 → 翻开
+  //   关闭：先翻回卡背 → 缩小飞回小卡的位置 → 收起弹框
+  // 大卡在遮罩里绝对居中，所以中心点就是窗口中心，只需量小卡的位置。
   async toggleWordCard() {
-    if (this.data.peeking) return this.setData({ peeking: false });
-    if (this.data.word) return this.setData({ peeking: true });
-    wx.showLoading({ title: '取词中' });
-    const word = await this._fetchWord(true);
-    wx.hideLoading();
-    if (word) this.setData({ peeking: true });
+    if (this._peekBusy) return;
+    if (this.data.peeking) {
+      this._peekBusy = true;
+      this.setData({
+        peekOpen: false, peekShow: false,
+        peekStyle: this._peekFrom + 'transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1) 0.2s;',
+      });
+      setTimeout(() => { this._peekBusy = false; this.setData({ peeking: false }); }, 700);
+      return;
+    }
+    if (!this.data.word) {
+      wx.showLoading({ title: '取词中' });
+      const word = await this._fetchWord(true);
+      wx.hideLoading();
+      if (!word) return;
+    }
+    this._peekBusy = true;
+    this._peekFrom = await this._smallCardTransform();
+    this.setData({ peeking: true, peekOpen: false, peekShow: false, peekStyle: this._peekFrom + 'transition: none;' });
+    setTimeout(() => {
+      this.setData({ peekShow: true, peekStyle: 'transform: none; transition: transform 0.4s cubic-bezier(0.25, 0.9, 0.3, 1);' });
+    }, 40);
+    setTimeout(() => { this._peekBusy = false; this.setData({ peekOpen: true }); }, 300);
   },
+  // 把居中大卡变到小卡位置的 transform（量不到就退化成原地缩小）
+  _smallCardTransform() {
+    return new Promise((resolve) => {
+      const fallback = 'transform: scale(0.55);';
+      let info;
+      try { info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync(); } catch (e) { return resolve(fallback); }
+      wx.createSelectorQuery().in(this).select('#wordCard').boundingClientRect((r) => {
+        if (!r || !r.width) return resolve(fallback);
+        const bigW = 480 * info.windowWidth / 750;
+        const dx = r.left + r.width / 2 - info.windowWidth / 2;
+        const dy = r.top + r.height / 2 - info.windowHeight / 2;
+        resolve(`transform: translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${(r.width / bigW).toFixed(3)});`);
+      }).exec();
+    });
+  },
+  noop() {},
 
   async playAgain() {
     try {
       const res = await app.runOnce('spyReset', () => app.callGame({ action: 'reset', roomId: this.data.roomId }), '重开中');
       const r = res && res.result;
-      if (r && r.ok) this.setData({ word: '', wdSize: 80, peeking: false, godView: null });
+      if (r && r.ok) this.setData({ word: '', wdSize: 60, peeking: false, godView: null });
       else if (r) wx.showToast({ title: r.msg || '重开失败', icon: 'none' });
     } catch (e) { wx.showToast({ title: '网络异常，请重试', icon: 'none' }); }
   },

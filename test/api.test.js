@@ -279,6 +279,8 @@ async function wolfRoom() {
     const ns = ok(await call({ action: 'wolfNightState', roomId: c.roomId }, id), `wolfNightState ${id}`);
     assert.strictEqual(ns.phase, 'night', '开局应是夜晚');
     assert.strictEqual(ns.role, roleOf(id), '夜晚状态里的身份要对');
+    assert.ok(ns.progress && typeof ns.progress.wolf === 'boolean' && typeof ns.progress.seer === 'boolean' && typeof ns.progress.witch === 'boolean', '❌ 玩家拿不到夜晚进度');
+    assert.ok(!/[a-z]-?\d|test-/.test(JSON.stringify(ns.progress)), '❌ 夜晚进度里不该有人');
   }
 
   // wolfGod：只有上帝和旁观者能看

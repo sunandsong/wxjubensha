@@ -98,28 +98,43 @@
     </block>
 
     <!-- 阶段卡：白天/黑夜大字 + 黑夜行动说明（终局只给房主留复制战报，不显示标题） -->
-    <view class="card phase-card {{status === 'day' ? 'p-day' : ''}}" wx:if="{{status === 'night' || status === 'day' || (status === 'finished' && isHost)}}">
-      <view class="ph-big" wx:if="{{status === 'night'}}">{{status === 'night' ? '🌙 第 ' + round + ' 夜 · 天黑请闭眼' : '☀️ 第 ' + round + ' 天 · 天亮请睁眼'}}</view>
+    <!-- 玩家：白天看「昨夜发生了什么」、夜里看「白天发生了什么」，有这两张卡就不显示阶段卡 -->
+    <view class="card phase-card {{status === 'day' ? 'p-day' : ''}}" wx:if="{{(status === 'night' && (isHost || iAmSpectator || !lastDay)) || (status === 'day' && (isHost || iAmSpectator || !lastNight)) || (status === 'finished' && isHost)}}">
+      <view class="ph-big" wx:if="{{status === 'night' || (status === 'day' && (isHost || iAmSpectator))}}">{{status === 'night' ? '🌙 第 ' + round + ' 夜 · 天黑请闭眼' : '☀️ 第 ' + round + ' 天 · 天亮请睁眼'}}</view>
       <view wx:if="{{status === 'finished' && isHost}}" class="copy-link copy-link-lone" bindtap="copyReport">📋 复制战报发到群里</view>
       <!-- 主持词全文：所有人可见（只有流程 + 已公开的死讯），复制发群只给上帝 -->
       <block wx:if="{{hostScript}}">
         <view class="ph-script">{{hostScript}}</view>
+        <!-- 上帝白天：只有自己能看到的（不进主持词、不复制）——预言家验了谁、空刀原因 -->
+        <block wx:if="{{(isHost || iAmSpectator) && status === 'day' && lastNight && lastNight.full}}">
+          <view class="ph-secret" wx:if="{{lastNight.seerTarget}}">🔒 只有你能看到：预言家验了 {{lastNight.seerTarget}} → {{lastNight.seerIsWolf ? '狼人 🐺' : '好人 🙂'}}</view>
+          <view class="ph-secret" wx:if="{{!lastNight.kill}}">🔒 空刀原因：{{emptyKillWhy}}</view>
+        </block>
         <text wx:if="{{isHost}}" class="mini-btn ph-copy" bindtap="copyHostScript">📋 复制主持词</text>
       </block>
+      <!-- 记录入口：上帝/旁观者一直在这里（昨夜实况已并进主持词） -->
+      <view class="ph-log" wx:if="{{status !== 'finished' && (isHost || iAmSpectator)}}" bindtap="showLog">📜</view>
       <!-- 玩家:简短说明（死讯已经写在主持词里，这里不再重复） -->
-      <block wx:if="{{!isHost}}">
+      <block wx:if="{{!isHost && !iAmSpectator}}">
         <view class="ph-ann" wx:if="{{announceText && !hostScript}}">{{announceText}}</view>
         <view class="ph-sub" wx:if="{{status === 'night'}}">对应角色在小程序里悄悄行动</view>
-        <!-- 玩家的「讨论发言 · 投票」说明放到投票按钮的第二行；这里只留给旁观者 -->
-        <view class="ph-sub" wx:if="{{status === 'day' && iAmSpectator}}">大家讨论投票中 · 旁观者不投票</view>
-        <!-- 白天有「昨夜发生了什么」卡片时，记录入口挪到那张卡的右上角 -->
-        <view class="copy-link" wx:if="{{!iAmSpectator && !(status === 'day' && lastNight)}}" bindtap="showLog">📜 每一轮记录（{{gameLog.length}}）</view>
+        <!-- 玩家的「讨论发言 · 投票」说明放到投票按钮的第二行 -->
+                <!-- 白天有「昨夜发生了什么」卡片时，记录入口挪到那张卡的右上角 -->
+        <view class="ph-log" wx:if="{{!iAmSpectator && !(status === 'day' && lastNight)}}" bindtap="showLog">📜</view>
       </block>
     </view>
 
 
+    <!-- 天黑后（玩家）：白天发生了什么 -->
+    <view class="card hb-night" wx:if="{{status === 'night' && lastDay && !isHost && !iAmSpectator}}">
+      <view class="hb-nt"><text>☀️ 白天发生了什么</text><text class="hb-log" bindtap="showLog">📜</text></view>
+      <view class="hb-line hb-dead">🪦 被放逐：{{lastDay.nick}}</view>
+      <view class="hb-line hb-dim">🌙 现在是第 {{round}} 夜，对应角色在小程序里悄悄行动</view>
+    </view>
+
     <!-- 天亮后：昨夜实况，所有人可见。上帝/旁观者看得到预言家验了谁，玩家只知道验没验 -->
-    <view class="card hb-night" wx:if="{{status === 'day' && lastNight}}">
+    <!-- 上帝/旁观者不单独显示这张卡：内容已并进上面的主持词 -->
+    <view class="card hb-night" wx:if="{{status === 'day' && lastNight && !isHost && !iAmSpectator}}">
       <view class="hb-nt"><text>🌙 昨夜发生了什么</text><text class="hb-log" bindtap="showLog">📜</text></view>
       <block wx:if="{{lastNight.full}}">
         <view class="hb-line" wx:if="{{lastNight.kill}}">🔪 被刀：{{lastNight.kill}}{{lastNight.saved ? '（被女巫救了）' : ''}}</view>
@@ -138,7 +153,27 @@
       <view class="hb-line hb-dead">🪦 倒牌：{{lastNight.deaths.length ? lastNight.deaths : '平安夜'}}</view>
     </view>
 
-    <!-- 对局中的玩家网格：所有人可见（票数 / 出局）。上帝、旁观者看全员身份；玩家只看到死人的身份 + 自己的「我」 -->
+    <!-- 主持台（夜里）：上帝/旁观者看实况（刀谁/验谁/用药）；玩家只看各角色行动完没有，不带人名 -->
+    <view class="card host-board" wx:if="{{status === 'night' && (isHost || iAmSpectator || (night && night.progress))}}">
+      <view class="hb-head" wx:if="{{isHost || iAmSpectator}}">
+        <text class="sec-title">{{iAmSpectator ? '👀 上帝视角（只有旁观者能看到）' : '🎬 主持台（只有你能看到）'}}</text>
+      </view>
+      <block wx:if="{{!isHost && !iAmSpectator}}">
+        <view class="hb-line">🐺 狼人：{{night.progress.wolf ? '已行动 ✓' : '行动中…'}}</view>
+        <view class="hb-line">🔮 预言家：{{night.progress.seer ? '已行动 ✓' : '行动中…'}}</view>
+        <view class="hb-line">🧪 女巫：{{night.progress.witch ? '已行动 ✓' : '行动中…'}}</view>
+        <view class="hb-line hb-dim">都行动完，上帝会宣布天亮</view>
+      </block>
+      <block wx:elif="{{god && god.night}}">
+        <view class="hb-line">🐺 狼人：{{god.night.kill ? '已刀 ' + god.night.kill : (god.night.emptyKill ? '空刀' : '行动中…')}}</view>
+        <view class="hb-line">🔮 预言家：{{god.night.seerTarget ? '查验 ' + god.night.seerTarget + ' → ' + (god.night.seerIsWolf ? '狼人 🐺' : '好人 🙂') : (god.night.seerDone ? '（本夜无预言家）' : '行动中…')}}</view>
+        <view class="hb-line">🧪 女巫：{{god.night.saved ? '救了 ' + god.night.saved + ' ' : ''}}{{god.night.poison ? '毒了 ' + god.night.poison : ''}}{{(!god.night.saved && !god.night.poison) ? (god.night.witchDone ? '不用药' : '行动中…') : ''}}</view>
+        <view class="hb-line hb-dim">解药 {{god.potions.save ? '还在' : '已用'}} · 毒药 {{god.potions.poison ? '还在' : '已用'}}</view>
+      </block>
+      <view class="hb-line hb-dim" wx:else>加载中…</view>
+    </view>
+
+    <!-- 对局中的玩家网格：所有人可见（票数 / 出局）。上帝、旁观者看全员身份；玩家谁的身份都看不到（死了也不公开），自己显示「我」/「我·身份」 -->
     <view class="card" wx:if="{{status !== 'waiting' && (status !== 'finished' || isHost || iAmSpectator)}}">
       <view class="sec-title">{{status === 'day' ? '🗳 投票情况' : '👥 玩家'}}（{{players.length}}）<text class="muted" wx:if="{{spectators.length}}"> · 👀 {{spectators.length}} 人旁观</text></view>
       <view class="players game-players">
@@ -150,10 +185,11 @@
             <block wx:else>{{item.nick[0]}}</block>
           </view>
           <view class="id-tag id-{{godRoles[item.openid].role}}" wx:if="{{godRoles[item.openid]}}">{{godRoles[item.openid].name}}</view>
-          <view class="id-tag id-{{item.deadRole}}" wx:elif="{{item.out && item.deadRole}}">{{roleTexts[item.deadRole] || item.deadRole}}</view>
+          <view class="id-tag id-{{item.deadRole}}" wx:elif="{{item.out && item.deadRole && item.openid === openid}}">我·{{roleTexts[item.deadRole] || item.deadRole}}</view>
           <view class="id-tag id-me" wx:elif="{{item.openid === openid && !isHost}}">我</view>
           <view class="pname">{{item.nick}}<text wx:if="{{item.bot}}" class="bot-tag">托管</text></view>
           <view class="tomb" wx:if="{{item.out}}">🪦</view>
+          <view class="votedmark" wx:if="{{status === 'day' && !item.out && dayVotedMap[item.openid]}}">✓</view>
           <view class="votebadge" wx:if="{{status === 'day' && !item.out && dayTally[item.openid]}}">{{dayTally[item.openid]}}票</view>
         </view>
       </view>
@@ -164,24 +200,6 @@
       <view class="vo-main">🗳 投票放逐{{myDayVote ? '（已投,可改）' : ''}}</view>
       <view class="vo-sub">讨论发言 · 点你要放逐的人投票（可改票）</view>
     </button>
-
-    <!-- 主持台：夜晚行动实况 + 白天投票（上帝 + 旁观者可见；旁观者另在玩家网格上看身份） -->
-    <view class="card host-board" wx:if="{{(isHost || iAmSpectator) && status !== 'waiting'}}">
-      <view class="hb-head">
-        <text class="sec-title">{{iAmSpectator ? '👀 上帝视角（只有旁观者能看到）' : '🎬 主持台（只有你能看到）'}}</text>
-        <text class="log-btn" bindtap="showLog">📜 记录</text>
-      </view>
-      <block wx:if="{{status === 'night' && god && god.night}}">
-        <view class="hb-line">🐺 狼人：{{god.night.kill ? '已刀 ' + god.night.kill : (god.night.emptyKill ? '空刀' : '行动中…')}}</view>
-        <view class="hb-line">🔮 预言家：{{god.night.seerTarget ? '查验 ' + god.night.seerTarget + ' → ' + (god.night.seerIsWolf ? '狼人 🐺' : '好人 🙂') : (god.night.seerDone ? '（本夜无预言家）' : '行动中…')}}</view>
-        <view class="hb-line">🧪 女巫：{{god.night.saved ? '救了 ' + god.night.saved + ' ' : ''}}{{god.night.poison ? '毒了 ' + god.night.poison : ''}}{{(!god.night.saved && !god.night.poison) ? (god.night.witchDone ? '不用药' : '行动中…') : ''}}</view>
-        <view class="hb-line hb-dim">解药 {{god.potions.save ? '还在' : '已用'}} · 毒药 {{god.potions.poison ? '还在' : '已用'}}</view>
-      </block>
-      <block wx:elif="{{status === 'day'}}">
-        <view class="hb-line">🗳 白天投票 · 已投 {{dayVoted}}/{{aliveVoters}} 人（得票见头像角标）</view>
-        <view class="hb-line hb-dim">讨论完点「宣布天黑」按最高票放逐</view>
-      </block>
-    </view>
 
     <!-- 我的身份卡（玩家）：图腾卡背,长按翻开角色牌 -->
     <view class="card word-card" wx:if="{{status !== 'waiting' && !isHost && !iAmSpectator}}">
@@ -249,10 +267,6 @@
         <view class="muted night-wait" wx:else>{{night.saved ? '💊 你救了「' + night.saved + '」，' : ''}}{{night.poison ? '☠️ 你毒了「' + night.poison + '」，' : ''}}{{(!night.saved && !night.poison) ? '今晚没用药，' : ''}}等待天亮…</view>
       </view>
 
-      <!-- 平民 -->
-      <view class="card" wx:if="{{role === 'villager'}}">
-        <view class="muted center night-wait">🌙 夜深了，闭眼睡觉，等待天亮…</view>
-      </view>
     </block>
 
     <!-- 出局的人 -->
@@ -301,7 +315,7 @@
             <view class="log-line log-dead">☠️ 倒牌：{{it.deaths.length ? it.deaths : '平安夜'}}</view>
           </block>
           <block wx:else>
-            <view class="log-line">🗳 投票放逐 {{it.out}}（{{it.role}}）</view>
+            <view class="log-line">🗳 投票放逐 {{it.out}}{{it.role ? '（' + it.role + '）' : ''}}</view>
           </block>
         </view>
       </scroll-view>
@@ -365,6 +379,48 @@
     <view class="ws-title">⚠️ 狼队意见不一致</view>
     <view class="ws-sub">{{night.lead ? '到点会刀「' + night.lead + '」（以最后改选的为准）' : '到点以最后改选的那一刀为准'}}，想统一就改成同一个人</view>
   </view>
+</view>
+
+<!-- 测试开关打开时：出局动画演示按钮（正式版不显示） -->
+<view class="fx-demo" wx:if="{{isDev && mode === 'room'}}" bindtap="demoFx">▶ 动画</view>
+
+<!-- 出局动画：全屏电影感。底色光晕 + 专属特效层 + 粒子 + 头像 + 标题；点一下跳下一条 -->
+<view class="fx fx-{{fx.kind}} {{fx.me ? 'fx-me' : ''}}" wx:if="{{fx}}" bindtap="tapFx" catchtouchmove="noop">
+  <block wx:for="{{[fx.id]}}" wx:key="*this">
+    <view class="fx-bg"></view>
+    <view class="fx-vignette"></view>
+    <!-- 被刀：红闪 + 三道爪痕 -->
+    <block wx:if="{{fx.kind === 'kill'}}">
+      <view class="fx-flash"></view>
+      <view class="fx-claws"><view class="claw c1"></view><view class="claw c2"></view><view class="claw c3"></view></view>
+    </block>
+    <!-- 被救：旋转圣光 -->
+    <view class="fx-rays" wx:if="{{fx.kind === 'save'}}"></view>
+    <!-- 被毒：毒雾 -->
+    <block wx:if="{{fx.kind === 'poison'}}">
+      <view class="smoke s1"></view><view class="smoke s2"></view><view class="smoke s3"></view>
+    </block>
+    <!-- 放逐：顶光 -->
+    <view class="fx-beam" wx:if="{{fx.kind === 'out'}}"></view>
+    <!-- 平安夜：月亮 -->
+    <view class="fx-moon" wx:if="{{fx.kind === 'peace'}}"></view>
+    <!-- 粒子：火星 / 光点 / 气泡 / 尘埃 / 星星 -->
+    <view class="fx-parts">
+      <view class="pt" wx:for="{{fx.parts}}" wx:key="i" wx:for-item="q"
+        style="left:{{q.x}}%;top:{{q.y}}%;width:{{q.s}}rpx;height:{{q.s}}rpx;animation-delay:{{q.d}}s;animation-duration:{{q.t}}s;"></view>
+    </view>
+    <view class="fx-center">
+      <view class="fx-ava" wx:if="{{fx.kind !== 'peace'}}">
+        <image wx:if="{{fx.avatar}}" class="fx-ava-img" src="{{fx.avatar}}" mode="aspectFill" />
+        <view wx:else class="fx-ava-img fx-ava-ph">{{fx.initial}}</view>
+        <view class="fx-ring"></view>
+      </view>
+      <view class="fx-label">{{fx.label}}</view>
+      <view class="fx-name">{{fx.name}}</view>
+      <view class="fx-desc">{{fx.desc}}</view>
+    </view>
+    <view class="fx-tip">轻触继续</view>
+  </block>
 </view>
 
 <!-- 看身份弹框：大卡从小卡位置飞到屏幕中央放大并翻开；点任意处翻回、缩回小卡位置 -->

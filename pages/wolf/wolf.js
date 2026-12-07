@@ -45,6 +45,9 @@ Page({
     god: null,          // 夜晚匿名进度(不含身份)
     killCountdown: 0, myTargetNick: '', wolfSplit: false, wolfMateWarn: '', mateActs: [],   // mateActs：队友刚选/改的刀，顶部弹 3 秒   // 双狼定刀倒计时 / 我选的目标昵称
     seerLog: [],        // 预言家查验记录(本地持久,天亮后仍可回看)
+    dayVotedMap: {},
+    lastDay: null,      // 玩家夜里看：白天谁被放逐 { nick }（不带身份）
+    fx: null,           // 出局动画 { kind: kill/save/poison/out/peace, label, name, desc, avatar, me, parts }
     dayTally: {}, myDayVote: '', dayVoted: 0, aliveVoters: 0,   // 白天投票:得票/我投的/已投人数
     hostScript: '',     // 上帝阶段卡直接展示的主持词全文(点复制即发群)
     showVote: false, voteTargets: [],   // 上帝点玩家头像：白天可手动指定出局（平票时备用；平时用「宣布天黑」按票）
@@ -67,6 +70,7 @@ Page({
   watcher: null,
 
   async onLoad(query) {
+    this.setData({ isDev: !!(app.testEnabled && app.testEnabled()) });
     this._resolveImgs();
     try { this.setData({ openid: await app.ensureLogin() }); } catch (e) {}
     if (query && query.joinCode) return this._join(query.joinCode);
@@ -84,7 +88,7 @@ Page({
     }
   },
   onHide() { this._closeWatch(); this._clearWolfTimer(); },
-  onUnload() { this._closeWatch(); clearTimeout(this._mateActTimer); },
+  onUnload() { this._closeWatch(); clearTimeout(this._mateActTimer); clearTimeout(this._fxTimer); },
 
   // ── 大厅 ──
   // 牌面素材：本地缓存优先
@@ -164,6 +168,7 @@ Page({
 
   // ── 房间 ──
   _enterRoom(roomId, roomCode) {
+    this._fxInit = false;   // 换房间：第一次渲染不补播旧公告的动画
     app.saveWolfSession({ roomId, roomCode });
     app.globalData.roomAutoResumed = true;   // 已在房间里，后退回大厅不要再弹回来
     this._nightVer = -1;
@@ -227,20 +232,22 @@ Page({
       announceText = '☀️ 天亮请睁眼——' + (a.peace ? '昨夜是平安夜，无人倒牌' : `昨夜倒牌的是 ${(a.deaths || []).join('、')}`);
       lastDeaths = a.peace ? [] : (a.deaths || []);
     } else if (a && a.type === 'out') {
-      announceText = `🪦 ${a.nick} 被放逐出村，TA 是「${a.roleName}」`;
+      announceText = `🪦 ${a.nick} 被放逐出村`;   // 死了也不公开身份（主持词会发到群里）
       lastDeaths = a.nick ? [a.nick] : [];
     }
     // 玩家看公开记录（倒牌/放逐，房间文档里实时推）；上帝/旁观者看完整记录，在 _fetchGod 里拿
     if (!iAmSpectator && room.hostOpenid !== this.data.openid) {
       this.setData({ gameLog: (room.publicLog || []).map((x) => (x.type === 'dawn'
         ? { type: 'night', round: x.round, pub: true, full: x.kill !== undefined, kill: x.kill || '', saved: x.saved || '', poison: x.poison || '', seerChecked: !!x.seerChecked, deaths: x.peace ? [] : (x.deaths || []) }
-        : { type: 'day', round: x.round, out: x.nick, role: x.roleName })) });
+        : { type: 'day', round: x.round, out: x.nick, role: '' })) });   // 玩家看不到出局者身份
       // 天亮后：玩家看昨夜公开实况（被刀/被救/被毒/预言家验没验）；
       // 老云函数结算的夜晚没这些字段 → 只显示倒牌（full=false）
       const ln = room.status === 'day' && a && a.type === 'dawn'
         ? { full: a.kill !== undefined, kill: a.kill || '', saved: a.saved || '', poison: a.poison || '', seerChecked: !!a.seerChecked, deaths: a.peace ? [] : (a.deaths || []) }
         : null;
-      this.setData({ lastNight: ln });
+      // 天黑后：玩家看白天发生了什么（谁被放逐、身份）
+      const ld = room.status === 'night' && a && a.type === 'out' ? { nick: a.nick || '' } : null;
+      this.setData({ lastNight: ln, lastDay: ld });
     }
     const rv = room.reveal || null;
     const dayBallots = room.dayBallots || {};
@@ -251,15 +258,17 @@ Page({
     const curRound = room.round || 0;
     const valid = (v) => v && v.r === curRound && v.t && aliveSet[v.t];
     const dayTally = {};
+    const dayVotedMap = {};   // 谁已经投了（玩家列表头像左上角打 ✓）
     let dayVoted = 0;
     Object.keys(dayBallots).forEach((voter) => {
       const v = dayBallots[voter];
-      if (aliveSet[voter] && valid(v)) { dayTally[v.t] = (dayTally[v.t] || 0) + 1; dayVoted += 1; }
+      if (aliveSet[voter] && valid(v)) { dayTally[v.t] = (dayTally[v.t] || 0) + 1; dayVoted += 1; dayVotedMap[voter] = true; }
     });
     const mv = dayBallots[this.data.openid];
     const myVote = (aliveSet[this.data.openid] && valid(mv)) ? mv.t : '';
     this.setData({
       dayTally,
+      dayVotedMap,
       voteTargets: alivePs.filter((p) => p.openid !== this.data.openid),
       myDayVote: myVote,
       dayVoted,
@@ -309,7 +318,82 @@ Page({
       const gk = room.status + ':' + nv;
       if (gk !== this._godKey) { this._godKey = gk; this._fetchGod(); }
     }
+    this._maybeFx(room);
     this._deriveTips();
+  },
+
+  // ── 出局动画：天亮（被刀/被救/被毒/平安夜）、白天放逐，所有人都弹 ──
+  // 每条公告只播一次（key = gameId:round:type）；第一次进页面不补播旧公告
+  _maybeFx(room) {
+    const a = room.announce;
+    const key = a && (a.type === 'dawn' || a.type === 'out') ? `${room.gameId}:${a.round}:${a.type}` : '';
+    if (!this._fxInit) { this._fxInit = true; this._fxKey = key; return; }
+    if (!key || key === this._fxKey) return;
+    this._fxKey = key;
+    const ps = room.players || [];
+    const myNick = (ps.find((p) => p.openid === this.data.openid) || {}).nick || '';
+    const mk = (kind, nick, label, desc) => {
+      const p = ps.find((x) => x.nick === nick) || {};
+      const me = !!nick && nick === myNick;
+      return { kind, label, name: me ? '你' : nick, desc, avatar: p.avatar || '', initial: (nick || '?')[0], me };
+    };
+    const steps = [];
+    if (a.type === 'out') {
+      // 身份只给上帝/旁观者和被放逐的本人看
+      const seeRole = a.nick === myNick || room.hostOpenid === this.data.openid || this.data.iAmSpectator;
+      steps.push(mk('out', a.nick, '放 逐 出 局', seeRole && a.roleName ? `身份：${a.roleName}` : '被投票放逐出村'));
+    } else if (a.kill !== undefined) {
+      if (a.kill) steps.push(mk('kill', a.kill, '昨 夜 遇 袭', a.saved ? '被狼人刀了……' : '被狼人刀了'));
+      if (a.saved) steps.push(mk('save', a.saved, '女 巫 解 药', '被救回来了'));
+      if (a.poison) steps.push(mk('poison', a.poison, '女 巫 毒 药', '中毒身亡'));
+    } else {
+      // 老云函数的公告只有倒牌名单
+      (a.deaths || []).forEach((n) => steps.push(mk('kill', n, '昨 夜 倒 牌', '倒在了昨夜')));
+    }
+    if (a.type === 'dawn' && !steps.length) steps.push({ kind: 'peace', label: '天 亮 了', name: '平安夜', desc: '昨夜无人倒牌', me: false });
+    if (steps.some((x) => x.me)) wx.vibrateShort && wx.vibrateShort({ type: 'heavy' });
+    this._playFx(steps);
+  },
+  _playFx(steps) {
+    this._fxSteps = steps;
+    this._fxIdx = -1;
+    this._fxNext();
+  },
+  // 粒子：每次随机一组位置/大小/延迟，靠内联样式驱动
+  _fxParticles(kind) {
+    const n = kind === 'peace' ? 26 : kind === 'kill' ? 14 : 20;
+    return Array.from({ length: n }, (v, i) => ({
+      i,
+      x: Math.round(Math.random() * 100),
+      y: Math.round(Math.random() * 100),
+      s: (kind === 'peace' ? 3 : 5) + Math.round(Math.random() * (kind === 'poison' ? 18 : 9)),
+      d: (Math.random() * 1.6).toFixed(2),
+      t: (1.6 + Math.random() * 1.8).toFixed(2),
+    }));
+  },
+  _fxNext() {
+    clearTimeout(this._fxTimer);
+    this._fxIdx += 1;
+    const st = (this._fxSteps || [])[this._fxIdx];
+    if (!st) { this._fxSteps = null; return this.setData({ fx: null }); }
+    // 先清空再设，保证同类动画也能从头播
+    this.setData({ fx: null }, () => this.setData({ fx: { ...st, id: Date.now(), parts: this._fxParticles(st.kind) } }));
+    this._fxTimer = setTimeout(() => this._fxNext(), st.me ? 3400 : 2800);
+  },
+  tapFx() { this._fxNext(); },
+  // 测试开关打开时：演示全部出局动画
+  demoFx() {
+    const ps = (this.data.players || []).filter((p) => !p.isHost);
+    const pick = (i) => ps[i % Math.max(ps.length, 1)] || { nick: '玩家' + 'BCDE'[i % 4], avatar: '' };
+    const mk = (kind, p, label, desc, me) => ({ kind, label, name: me ? '你' : p.nick, desc, avatar: p.avatar || '', initial: (p.nick || '?')[0], me: !!me });
+    this._playFx([
+      mk('kill', pick(1), '昨 夜 遇 袭', '被狼人刀了……'),
+      mk('save', pick(1), '女 巫 解 药', '被救回来了'),
+      mk('poison', pick(2), '女 巫 毒 药', '中毒身亡'),
+      mk('out', pick(3), '放 逐 出 局', '被投票放逐出村'),
+      mk('kill', pick(0), '昨 夜 遇 袭', '被狼人刀了', true),
+      { kind: 'peace', label: '天 亮 了', name: '平安夜', desc: '昨夜无人倒牌', me: false },
+    ]);
   },
 
   async _fetchGod() {
@@ -469,8 +553,19 @@ Page({
     }
     // 白天 announceText 是昨夜死讯（☀️ 天亮请睁眼——…）
     const dawn = (this.data.announceText || '').replace(/^☀️\s*天亮请睁眼——/, '').replace(/^☀️\s*/, '').replace(/^昨夜是?/, '');   // 去掉开头的「昨夜(是)」，免得「昨夜：昨夜是…」
-    // 「怎么投票」的说明：已经有「昨夜发生了什么」卡片就不再显示；否则只在第一天讲一次
-    const howTo = !this.data.lastNight && (this.data.round || 1) <= 1 ? '大家轮流发言讨论，然后在小程序里投票，票最多的将被放逐。' : '';
+    // 「怎么投票」是主持人的台词：上帝每天都保留（要念/复制发群）；
+    // 玩家那边已经有「昨夜发生了什么」卡片就不再显示，否则只在第一天显示
+    const howTo = this.data.isHost || this.data.iAmSpectator || (!this.data.lastNight && (this.data.round || 1) <= 1) ? '大家轮流发言讨论，然后在小程序里投票，票最多的将被放逐。' : '';
+    // 上帝/旁观者：「昨夜发生了什么」并进主持词，一起复制发群。只写公开信息（预言家只说验没验，不说验了谁）
+    const ln = this.data.lastNight;
+    if ((this.data.isHost || this.data.iAmSpectator) && ln && ln.full) {
+      const lines = [ln.kill ? `🔪 被刀：${ln.kill}${ln.saved ? '（被女巫救了）' : ''}` : '🔪 狼人空刀'];
+      if (ln.saved) lines.push(`💊 女巫救了 ${ln.saved}`);
+      if (ln.poison) lines.push(`☠️ 女巫毒了 ${ln.poison}`);
+      lines.push(ln.seerTarget || ln.seerChecked ? '🔮 预言家已查验了一名玩家的身份' : '🔮 预言家昨夜没有查验');
+      lines.push(`🪦 倒牌：${(ln.deaths || []).length ? ln.deaths.join('、') : '平安夜'}`);
+      return `昨夜发生了什么：\n${lines.join('\n')}\n${willLine}${howTo}`.replace(/\n$/, '');
+    }
     return `昨夜：${dawn || '平安夜，无人倒牌'}\n${willLine}${howTo}`.replace(/\n$/, '');
   },
   // 复制主持词发群（复制时补回标题,群里粘贴更完整）

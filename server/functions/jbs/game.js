@@ -744,7 +744,15 @@ exports.handle = async (event, realOpenid) => {
       const alive = wolfAliveOf(room);
       const wolvesDone = night.wolfKill !== undefined;
       const meOut = !alive.some((p) => p.openid === OPENID);
-      const base = { ok: true, phase: 'night', role, meOut };
+      // 全场进度（玩家看的主持台）：只给各角色行动完没有，不带人名/目标
+      const acting = wolfActing(room);
+      const progress = {
+        wolf: wolfKillSettled(room, sec),
+        // 预言家/女巫死了：跟着狼人一起打勾，免得一开夜就「已行动」暴露谁死了
+        seer: !!night.seerDone || (!acting.some((p) => sec.roles[p.openid] === 'seer') && wolfKillSettled(room, sec)),
+        witch: !!night.witchDone || (!acting.some((p) => sec.roles[p.openid] === 'witch') && wolfKillSettled(room, sec)),
+      };
+      const base = { ok: true, phase: 'night', role, meOut, progress };
       if (meOut) return base;
       if (role === 'wolf') {
         const aliveWolves = alive.filter((p) => sec.roles[p.openid] === 'wolf' && !p.bot);   // 托管的狼不参与选刀

@@ -494,16 +494,22 @@ Page({
     this.setData({ starting: true });
     let res;
     try {
-      res = await app.runOnce('spyStart', () => app.callGame({ action: 'start', roomId: this.data.roomId }), '发词中');
+      res = await app.runOnce('spyStart', async () => {
+        const x = await app.callGame({ action: 'start', roomId: this.data.roomId });
+        // 开局成功就顺手拉新房间：不然要干等下一次轮询（等待阶段 3 秒）才切页面；loading 一直留到新界面画好
+        if (x && x.result && x.result.ok) x.room = await app.getRoom(this.data.roomId).catch(() => null);
+        return x;
+      }, '发词中', true);
     } catch (e) {
       this.setData({ starting: false });
       return wx.showToast({ title: '网络异常，请重试', icon: 'none' });
     }
     this.setData({ starting: false });
     const r = res && res.result;
-    if (r && !r.ok) return wx.showToast({ title: r.msg || '开始失败', icon: 'none' });
+    if (r && !r.ok) { wx.hideLoading(); return wx.showToast({ title: r.msg || '开始失败', icon: 'none' }); }
     app.track('game_start', { game: 'spy', players: (this.data.players || []).length });
-    this._refresh();   // 不干等 watch 推送，主动拉一次进入游戏界面
+    if (res && res.room) this._render(res.room); else this._refresh();   // 不干等轮询，直接进入游戏界面
+    this.setData({}, () => wx.hideLoading());   // 游戏界面画好再关 loading
   },
 
   // 复制主持词发群（含本轮随机描述顺序）

@@ -61,6 +61,91 @@ async function spyBotTakeover() {
   console.log('  ✅ 卧底：退出 = 出局（不能被投）、不解散、公布不被卡住');
 }
 
+// ── 狼人杀：女巫两瓶药都用完 → 不用点「不用药」，上帝直接能宣布天亮 ──
+async function witchNoPotionAutoSkip() {
+  const { game, db } = loadGame();
+  const H = 'god';
+  const P = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'];
+  const c = ok(await game.handle({ action: 'create', gameType: 'wolf', nick: '上帝' }, H), '建房');
+  for (const id of P) ok(await game.handle({ action: 'join', roomCode: c.roomCode, nick: id }, id), `${id} 进房`);
+  for (const id of P) ok(await game.handle({ action: 'ready', roomId: c.roomId }, id), `${id} 准备`);
+  ok(await game.handle({ action: 'start', roomId: c.roomId }, H), '开始');
+  const sec = Object.values(db._store.spySecrets)[0];
+  const roleOf = (id) => sec.roles[id];
+  const seer = P.find((id) => roleOf(id) === 'seer');
+  const witch = P.find((id) => roleOf(id) === 'witch');
+  const wolves = P.filter((id) => roleOf(id) === 'wolf');
+  sec.potions = { save: false, poison: false };   // 模拟前几夜已用完
+
+  // 定刀前：女巫还不算行动完（这时还不知道有没有人被刀）
+  const pre = ok(await game.handle({ action: 'wolfNightState', roomId: c.roomId }, witch), '女巫夜晚状态');
+  assert.ok(!pre.done, '❌ 狼人没定刀前不该替女巫跳过');
+  const prey = P.find((id) => roleOf(id) === 'villager');
+  for (const w of wolves) ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'kill', target: prey }, w), `${w} 选刀`);
+  ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'killConfirm' }, wolves[0]), '确认刀');
+  ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'check', target: wolves[0] }, seer), '预言家查验');
+
+  const st = ok(await game.handle({ action: 'wolfNightState', roomId: c.roomId }, witch), '女巫夜晚状态');
+  assert.ok(st.done && st.noMove, '❌ 没药的女巫应自动算行动完');
+  const dawn = await game.handle({ action: 'wolfForce', roomId: c.roomId }, H);
+  assert.ok(dawn.ok, `❌ 没药的女巫没点「不用药」就天亮不了: ${dawn.msg}`);
+  console.log('  ✅ 女巫没药可用：不用点「不用药」，直接能天亮');
+}
+
+// ── 狼人杀：白天平票 → 先挡住（回 tie），上帝选「无人出局」→ 直接入夜、没人死 ──
+async function wolfTieNoOut() {
+  const { game, db } = loadGame();
+  const H = 'god';
+  const P = ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'];
+  const c = ok(await game.handle({ action: 'create', gameType: 'wolf', nick: '上帝' }, H), '建房');
+  for (const id of P) ok(await game.handle({ action: 'join', roomCode: c.roomCode, nick: id }, id), `${id} 进房`);
+  for (const id of P) ok(await game.handle({ action: 'ready', roomId: c.roomId }, id), `${id} 准备`);
+  ok(await game.handle({ action: 'start', roomId: c.roomId }, H), '开始');
+  const sec = Object.values(db._store.spySecrets)[0];
+  const roleOf = (id) => sec.roles[id];
+  const wolves = P.filter((id) => roleOf(id) === 'wolf');
+  const prey = P.find((id) => roleOf(id) === 'villager');
+  for (const w of wolves) ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'kill', target: prey }, w), `${w} 选刀`);
+  ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'killConfirm' }, wolves[0]), '确认刀');
+  ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'check', target: wolves[0] }, P.find((id) => roleOf(id) === 'seer')), '查验');
+  ok(await game.handle({ action: 'wolfNightAct', roomId: c.roomId, act: 'skip' }, P.find((id) => roleOf(id) === 'witch')), '女巫跳过');
+  ok(await game.handle({ action: 'wolfForce', roomId: c.roomId }, H), '天亮');
+  assert.strictEqual(room(db).status, 'day', '应进入白天');
+
+  const live = room(db).players.filter((p) => !p.out && p.openid !== H).map((p) => p.openid);   // 5 人
+  ok(await game.handle({ action: 'wolfVoteOpen', roomId: c.roomId }, H), '开启投票');
+  const [A, B] = live;
+  const picks = [A, B, A, B, live[2]];   // A 2 票、B 2 票、另一人 1 票 → 平票
+  for (let i = 0; i < live.length; i++) ok(await game.handle({ action: 'wolfVote', roomId: c.roomId, target: picks[i] }, live[i]), `${live[i]} 投票`);
+
+  const r1 = await game.handle({ action: 'wolfDayResult', roomId: c.roomId }, H);
+  assert.ok(!r1.ok && r1.tie && r1.tied.length === 2, `❌ 平票应先挡住并告诉上帝谁平票: ${JSON.stringify(r1)}`);
+  const round = room(db).round;
+  ok(await game.handle({ action: 'wolfDayResult', roomId: c.roomId, noOut: true }, H), '无人出局');
+  const r = room(db);
+  assert.strictEqual(r.status, 'night', '❌ 无人出局后应直接入夜');
+  assert.strictEqual(r.round, round + 1, '❌ 应进入下一夜');
+  assert.strictEqual(r.players.filter((p) => p.out).length, 1, '❌ 平票不该有人出局（只有昨夜被刀的那个）');
+  assert.strictEqual(r.announce.type, 'tie', '❌ 公告应是平票');
+  assert.ok(!sec.night.wolfKill && !(sec.night.wolfVotes || {})[wolves[0]], '❌ 入夜应清掉上一夜的刀');
+  // 只剩 2 人互投平票：不用上帝选，公布结果直接无人出局入夜
+  const r2 = room(db);
+  const keep = r2.players.filter((p) => !p.out && p.openid !== H).slice(0, 2).map((p) => p.openid);
+  r2.players.forEach((p) => { if (p.openid !== H && keep.indexOf(p.openid) < 0) p.out = true; });
+  Object.assign(r2, { status: 'day', dayVoting: true, dayDone: false, dayBallots: {} });
+  sec.potions = { save: false, poison: true };   // 让局面不被判胜负（假装女巫还有毒药）
+  if (!keep.some((id) => roleOf(id) === 'witch') || !keep.some((id) => roleOf(id) === 'wolf')) {
+    // 随机发牌可能凑不出「一狼一女巫」，那就直接改身份
+    sec.roles[keep[0]] = 'wolf'; sec.roles[keep[1]] = 'witch';
+  }
+  ok(await game.handle({ action: 'wolfVote', roomId: c.roomId, target: keep[1] }, keep[0]), '狼投女巫');
+  ok(await game.handle({ action: 'wolfVote', roomId: c.roomId, target: keep[0] }, keep[1]), '女巫投狼');
+  const rr = await game.handle({ action: 'wolfDayResult', roomId: c.roomId }, H);
+  assert.ok(rr.ok && rr.tie, `❌ 只剩 2 人平票应直接无人出局: ${JSON.stringify(rr)}`);
+  assert.strictEqual(room(db).status, 'night', '❌ 只剩 2 人平票后应入夜');
+  console.log('  ✅ 白天平票：先挡住，上帝选「无人出局」直接入夜；只剩 2 人平票直接入夜');
+}
+
 // ── 狼人杀：6 人开局，狼中途退出，上帝宣布天亮 ──
 async function wolfBotTakeover() {
   const { game, db } = loadGame();
@@ -496,7 +581,31 @@ async function lateJoinBecomesPlayer() {
   console.log('  ✅ 旁观者：开局后进来自动旁观，下一局转玩家');
 }
 
+// ── 狼人杀胜负：狼数≥好人且女巫没毒药 → 狼胜；否则要等好人全死 ──
+function wolfWinnerRules() {
+  const { game } = loadGame();
+  const W = game._wolfWinner;
+  const roles = { w1: 'wolf', w2: 'wolf', w3: 'wolf', s: 'seer', h: 'witch', v1: 'villager', v2: 'villager' };
+  const al = (...ids) => ids.map((openid) => ({ openid }));
+  const full = { save: true, poison: true }, noPoison = { save: true, poison: false }, none = { save: false, poison: false };
+  // 截图那局：2 狼对女巫+平民
+  assert.strictEqual(W(al('w1', 'w2', 'h', 'v1'), roles, full), null, '❌ 女巫还有毒药：还能翻盘，不该结束');
+  assert.strictEqual(W(al('w1', 'w2', 'h', 'v1'), roles, noPoison), 'wolf', '❌ 2v2 女巫没毒药：应判狼胜');
+  assert.strictEqual(W(al('w1', 's'), roles, full), 'wolf', '❌ 一狼一好人（不是女巫）：应判狼胜');
+  assert.strictEqual(W(al('w1', 'h'), roles, full), null, '❌ 一狼对有毒药的女巫：还能翻盘');
+  assert.strictEqual(W([{ openid: 'w1' }, { openid: 'h', bot: true }], roles, full), 'wolf', '❌ 托管的女巫不会用毒，不算翻盘机会');
+  assert.strictEqual(W(al('w1', 'v1', 'v2'), roles, none), null, '❌ 狼比好人少：继续');
+  assert.strictEqual(W(al('w1', 'w2', 'w3', 's', 'h', 'v1', 'v2'), roles, none), null, '❌ 3v4：继续');
+  assert.strictEqual(W(al('w1', 'w2'), roles, none), 'wolf', '❌ 好人全死应判狼胜');
+  assert.strictEqual(W(al('s', 'v1'), roles, none), 'good', '❌ 狼全死应判好人胜');
+  // fuzz 撞出来的：真人狼死了只剩机器人狼 → 没人刀没人投
+  assert.strictEqual(W([{ openid: 'w1', bot: true }, { openid: 'v1', bot: true }, { openid: 'v2' }], roles, none), 'good', '❌ 活着的狼全是机器人应判好人胜');
+  console.log('  ✅ 狼人杀胜负：狼≥好人且女巫没毒药狼胜，狼全死或只剩机器人狼好人胜');
+}
+
+
 (async () => {
+  wolfWinnerRules();
   await normalSpyGame();
   await normalWolfGame();
   await witchSaveShowsName();
@@ -510,6 +619,8 @@ async function lateJoinBecomesPlayer() {
   await spyBotTakeover();
   await autoWinWhenThreatLeaves();
   await wolfBotTakeover();
+  await witchNoPotionAutoSkip();
+  await wolfTieNoOut();
   await dissolveRules();
   console.log('✅ 对局逻辑全部通过');
 })().catch((e) => { console.error('❌ ' + e.message); process.exit(1); });

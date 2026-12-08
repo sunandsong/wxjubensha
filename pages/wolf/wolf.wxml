@@ -126,12 +126,24 @@
     <!-- 天黑后（玩家）：白天发生了什么 -->
     <view class="card hb-night" wx:if="{{status === 'night' && lastDay && !isHost && !iAmSpectator}}">
       <view class="hb-nt"><text>☀️ 白天发生了什么</text><text class="hb-log" bindtap="showLog">📜</text></view>
-      <view class="hb-line hb-dead">🪦 被放逐：{{lastDay.nick}}</view>
+      <view class="hb-line" wx:if="{{lastDay.tied}}">🤝 平票（{{lastDay.tied}}），无人出局</view>
+      <view class="hb-line hb-dead" wx:else>🪦 被放逐：{{lastDay.nick}}</view>
       <view class="hb-line hb-dim">🌙 现在是第 {{round}} 夜，对应角色在小程序里悄悄行动</view>
     </view>
 
     <!-- 玩家白天：还没开启投票时，页面最上面提示（醒目） -->
-    <view class="day-wait" wx:if="{{!isHost && !iAmSpectator && status === 'day' && !dayVoting && !dayDone}}">🗣 轮流发言中 · 等主持人开启投票</view>
+    <view class="day-wait" wx:if="{{!isHost && !iAmSpectator && status === 'day' && !dayVoting && !dayDone && (!myOut || myWill)}}">🗣 轮流发言中 · 等主持人开启投票<view class="will-sub" wx:if="{{!myOut && !myWill && speakTips[role]}}">💡 {{speakTips[role]}}</view></view>
+    <!-- 已出局、遗言也说过了：提醒闭麦（遗言没说完时由下面的遗言提示接管） -->
+    <!-- 第一行：大家现在在干什么（出局的人也要跟得上进度）；第二行：闭麦提醒 -->
+    <view class="out-tip" wx:if="{{!isHost && !iAmSpectator && myOut && !myWill && (status === 'day' || status === 'night')}}">
+      <block wx:if="{{status === 'night'}}">🌙 第 {{round}} 夜 · 各角色正在悄悄行动</block>
+      <block wx:elif="{{dayDone}}">🎤 {{dayOut ? dayOut.nick + ' 正在发表遗言' : '投票结果已公布'}} · 说完上帝宣布天黑</block>
+      <block wx:elif="{{dayVoting}}">🗳 大家正在投票 · 已投 {{dayVoted}}/{{aliveVoters}}</block>
+      <block wx:else>🗣 大家正在轮流发言 · 等上帝开启投票</block>
+      <view class="will-sub">🤐 你已出局、遗言也说过了：请保持安静，不能再发言，也别用表情、动作给人暗示</view>
+    </view>
+    <!-- 轮到自己发表遗言：出局不公开身份，提醒一下 -->
+    <view class="day-wait will-tip" wx:if="{{myWill}}">🎤 轮到你发表遗言<view class="will-sub">🤫 你的身份不会公开，别人不知道你是什么，可以如实交代，也可以继续伪装</view></view>
     <!-- 投票结果已公布（还没天黑）：只回顾这件事，昨夜的内容去记录里看 -->
     <view class="card hb-night" wx:if="{{!isHost && !iAmSpectator && status === 'day' && dayDone && dayOut}}">
       <view class="hb-nt"><text>🗳 投票结果</text><text class="hb-log" bindtap="showLog">📜</text></view>
@@ -171,7 +183,7 @@
       <block wx:elif="{{god && god.night}}">
         <view class="hb-line">🐺 狼人：{{god.night.kill ? '已刀 ' + god.night.kill : (god.night.emptyKill ? '空刀' : '行动中…')}}</view>
         <view class="hb-line">🔮 预言家：{{god.night.seerTarget ? '查验 ' + god.night.seerTarget + ' → ' + (god.night.seerIsWolf ? '狼人 🐺' : '好人 🙂') : (god.night.seerDone ? '（本夜无预言家）' : '行动中…')}}</view>
-        <view class="hb-line">🧪 女巫：{{god.night.saved ? '救了 ' + god.night.saved + ' ' : ''}}{{god.night.poison ? '毒了 ' + god.night.poison : ''}}{{(!god.night.saved && !god.night.poison) ? (god.night.witchDone ? '不用药' : '行动中…') : ''}}</view>
+        <view class="hb-line">🧪 女巫：{{god.night.saved ? '救了 ' + god.night.saved + ' ' : ''}}{{god.night.poison ? '毒了 ' + god.night.poison : ''}}{{(!god.night.saved && !god.night.poison) ? (god.night.witchNoMove ? '没药可用' : (god.night.witchDone ? '不用药' : '行动中…')) : ''}}</view>
         <view class="hb-line hb-dim">解药 {{god.potions.save ? '还在' : '已用'}} · 毒药 {{god.potions.poison ? '还在' : '已用'}}</view>
       </block>
       <view class="hb-line hb-dim" wx:else>加载中…</view>
@@ -222,6 +234,7 @@
             <button class="btn btn-ghost witch-btn" bindtap="witchSkip">🌙 不用药</button>
           </view>
         </block>
+        <view class="muted night-wait" wx:elif="{{night.noMove}}">{{night.killId ? '☠️ 今晚「' + night.killNick + '」被刀。' : '今晚是空刀。'}}你没有能用的药，今晚不用操作，等待天亮…</view>
         <view class="muted night-wait" wx:else>{{night.saved ? '💊 你救了「' + night.saved + '」，' : ''}}{{night.poison ? '☠️ 你毒了「' + night.poison + '」，' : ''}}{{(!night.saved && !night.poison) ? '今晚没用药，' : ''}}等待天亮…</view>
       </view>
 
@@ -374,7 +387,8 @@
             <image wx:if="{{item.avatar}}" class="vt-img" src="{{item.avatar}}" mode="aspectFill" />
             <block wx:else>{{item.nick[0]}}</block>
           </view>
-          <view class="vt-nick">{{item.nick}}</view>
+          <!-- 只有自己看得到：狼人看队友，预言家看验过的人 -->
+          <view class="vt-nick">{{item.nick}}<text class="vt-mate" wx:if="{{role === 'wolf' && mateMap[item.openid]}}">🐺队友</text><text class="vt-mate {{seerMap[item.openid] ? '' : 'vt-good'}}" wx:if="{{role === 'seer' && seerMap[item.openid] !== undefined}}">{{seerMap[item.openid] ? '🔮验过·狼人' : '🔮验过·好人'}}</text></view>
           <view class="vt-check" wx:if="{{item.openid === myDayVote}}">✓ 我投的</view>
         </view>
       </view>

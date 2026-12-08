@@ -6,6 +6,10 @@ const API_BASE = 'https://renshengqingdan-d9fc03opf3bac6ba-1478597699.ap-shangha
 // 房间轮询间隔（替代原来数据库 watch 的实时推送）：对局中快、等待阶段慢
 const POLL_PLAYING = 1500;
 const POLL_WAITING = 3000;
+// 结束页只等房主「再来一局 / 解散」，不用快；停留超过 10 分钟再降到半分钟一次（手机亮着扔桌上也不狂调）
+const POLL_FINISHED = 5000;
+const POLL_FINISHED_IDLE = 30000;
+const FINISHED_IDLE_AFTER = 10 * 60 * 1000;
 // 默认头像：包内图片，任何人的手机上都能显示
 const DEFAULT_AVATAR = '/assets/logo_144.png';
 
@@ -101,6 +105,7 @@ App({
     let closed = false;
     let last = null;
     let timer = null;
+    let finishedSince = 0;   // 本页看到 finished 的起始时间；离开 finished 就清零
     const tick = async () => {
       let next = POLL_PLAYING;
       try {
@@ -110,6 +115,12 @@ App({
         if (sig !== last) { last = sig; onChange({ docs: room ? [room] : [] }); }
         if (!room) return;   // 房间没了：不再轮询
         if (room.status === 'waiting') next = POLL_WAITING;
+        if (room.status === 'finished') {
+          if (!finishedSince) finishedSince = Date.now();
+          next = Date.now() - finishedSince > FINISHED_IDLE_AFTER ? POLL_FINISHED_IDLE : POLL_FINISHED;
+        } else {
+          finishedSince = 0;
+        }
       } catch (e) {
         next = POLL_WAITING;
       }
@@ -145,16 +156,20 @@ App({
 
   // ── 防抖执行：同一 key 正在执行时忽略重复点击，并显示 loading；结束自动解锁 ──
   // loading 传字符串则显示带遮罩的 loading；传空串则只防抖不显示
-  runOnce(key, fn, loading = '请稍候') {
+  // keep=true：成功时不关 loading，由调用方在新界面画好后自己 wx.hideLoading()（出错照样关）
+  runOnce(key, fn, loading = '请稍候', keep = false) {
     if (!this._busy) this._busy = {};
     if (this._busy[key]) return Promise.resolve();
     this._busy[key] = true;
     if (loading) wx.showLoading({ title: loading, mask: true });
     return (async () => {
+      let ok = false;
       try {
-        return await fn();
+        const r = await fn();
+        ok = true;
+        return r;
       } finally {
-        if (loading) wx.hideLoading();
+        if (loading && !(keep && ok)) wx.hideLoading();
         this._busy[key] = false;
       }
     })();

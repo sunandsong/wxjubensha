@@ -17,6 +17,13 @@ const ROLE_FIDS = {
 };
 
 const ROLE_NAMES = { wolf: '狼人 🐺', seer: '预言家 🔮', witch: '女巫 🧪', villager: '平民 🧑‍🌾', god: '上帝 👁️' };
+// 白天轮流发言时，按自己的身份给一句发言提示（只有自己看得到）
+const SPEAK_TIPS = {
+  villager: '你没有技能，但也没什么好藏的：大方表明自己是好人，认真听谁的说法前后矛盾、谁在带节奏',
+  wolf: '没人知道你是狼：装成好人发言，也可以冒充预言家「悍跳」；别太明显地护着狼队友',
+  seer: '只有你知道验人结果：可以跳出来报验人、带好人投票（但会被狼盯上），也可以先藏一轮',
+  witch: '没人知道你是女巫，药还剩几瓶也只有你知道：一般先藏着，关键时刻再跳出来作证',
+};
 const ROLE_TEXT = { wolf: '狼人', seer: '预言家', witch: '女巫', villager: '平民', god: '上帝' };   // 牌面用纯文字
 
 Page({
@@ -45,8 +52,11 @@ Page({
     god: null,          // 夜晚匿名进度(不含身份)
     killCountdown: 0, myTargetNick: '', wolfSplit: false, wolfMateWarn: '', mateActs: [],   // mateActs：队友刚选/改的刀，顶部弹 3 秒   // 双狼定刀倒计时 / 我选的目标昵称
     seerLog: [],        // 预言家查验记录(本地持久,天亮后仍可回看)
+    seerMap: {},        // 预言家：{ openid: isWolf }，投票时给验过的人打标
     dayVotedMap: {},
     dayVoting: false,   // 白天：上帝开启投票后才能投
+    speakTips: SPEAK_TIPS,
+    myWill: false,      // 轮到我发表遗言（玩家视角）
     dayDone: false, dayOut: null,   // 白天已公布结果 / 放逐公告 { nick, roleName }
     lastDay: null,      // 玩家夜里看：白天谁被放逐 { nick }（不带身份）
     roomGone: false,    // 结束后房主已解散：玩家停在结果页，自己点退出
@@ -243,6 +253,8 @@ Page({
     if (a && a.type === 'dawn') {
       announceText = '☀️ 天亮请睁眼——' + (a.peace ? '昨夜是平安夜，无人倒牌' : `昨夜倒牌的是 ${(a.deaths || []).join('、')}`);
       lastDeaths = a.peace ? [] : (a.deaths || []);
+    } else if (a && a.type === 'tie') {
+      announceText = `🤝 平票（${(a.tied || []).join('、')}），无人出局`;
     } else if (a && a.type === 'out') {
       announceText = `🪦 ${a.nick} 被放逐出村`;   // 死了也不公开身份（主持词会发到群里）
       lastDeaths = a.nick ? [a.nick] : [];
@@ -258,8 +270,14 @@ Page({
         ? { full: a.kill !== undefined, kill: a.kill || '', saved: a.saved || '', poison: a.poison || '', seerChecked: !!a.seerChecked, deaths: a.peace ? [] : (a.deaths || []) }
         : null;
       // 天黑后：玩家看白天发生了什么（谁被放逐、身份）
-      const ld = room.status === 'night' && a && a.type === 'out' ? { nick: a.nick || '' } : null;
-      this.setData({ lastNight: ln, lastDay: ld });
+      const ld = room.status === 'night' && a && (a.type === 'out' || a.type === 'tie')
+        ? { nick: a.type === 'out' ? (a.nick || '') : '', tied: a.type === 'tie' ? (a.tied || []).join('、') : '' } : null;
+      // 轮到自己发表遗言（白天被放逐 / 昨夜倒牌）：提示身份只有自己知道，出局不公开身份
+      const meNick = me ? me.nick : '';
+      const myWill = !!(me && me.out && meNick) && room.status === 'day' && (room.dayDone
+        ? !!(room.dayOut && room.dayOut.nick === meNick)
+        : !!(ln && ln.deaths.indexOf(meNick) >= 0));
+      this.setData({ lastNight: ln, lastDay: ld, myWill });
     }
     const rv = room.reveal || null;
     const dayBallots = room.dayBallots || {};
@@ -314,7 +332,7 @@ Page({
     this._gameId = room.gameId;
     if (newGame) this._nightVer = -1;   // 新一局第一夜一定要拉一次夜晚视角
     if ((room.status === 'waiting' || newGame) && (this.data.role || this.data.god)) {
-      this.setData({ role: '', roleName: '', matesText: '', mateMap: {}, night: null, reveal: null, peeking: false, pickPoison: false, god: null, godRoles: {}, lastNight: null, seerLog: [] });
+      this.setData({ role: '', roleName: '', matesText: '', mateMap: {}, night: null, reveal: null, peeking: false, pickPoison: false, god: null, godRoles: {}, lastNight: null, seerLog: [], seerMap: {} });
       this._godKey = '';
     }
     // 游戏中还没拿到身份 → 拉一次（旁观者没有身份）
@@ -499,6 +517,16 @@ Page({
     this.setData({ actTip, myTarget: myVote, myTargetNick: mp ? mp.nick : '', hostScript, scriptLines });
   },
 
+  // 预言家验人记录 + 按 openid 的速查表（投票弹框打标用）；老云函数的记录没有 id，按昵称对回玩家
+  _setSeerLog(log) {
+    const seerMap = {};
+    (log || []).forEach((x) => {
+      const id = x.id || ((this.data.players || []).find((p) => p.nick === x.nick) || {}).openid;
+      if (id) seerMap[id] = !!x.isWolf;
+    });
+    this.setData({ seerLog: log, seerMap });
+  },
+
   async _fetchRole() {
     if (this._fetchingRole) return;
     this._fetchingRole = true;
@@ -511,6 +539,7 @@ Page({
         if (Array.isArray(r.mateIds)) r.mateIds.forEach((id) => { mateMap[id] = true; });
         else (this.data.players || []).forEach((p) => { if ((r.mates || []).includes(p.nick)) mateMap[p.openid] = true; });
         this.setData({ role: r.role, roleName: ROLE_NAMES[r.role] || r.role, roleText: ROLE_TEXT[r.role] || r.role, matesText: (r.mates || []).join('、'), mateMap });
+        if (Array.isArray(r.history) && r.history.length >= (this.data.seerLog || []).length) this._setSeerLog(r.history);
         this._resolveRoleImg(r.role);
       }
     } catch (e) {}
@@ -525,9 +554,8 @@ Page({
       const res = await app.callGame({ action: 'wolfNightState', roomId: this.data.roomId });
       const r = res && res.result;
       if (r && r.ok && r.phase === 'night') {
-        const d = { night: r };
-        if (r.history && r.history.length >= (this.data.seerLog || []).length) d.seerLog = r.history;
-        this.setData(d);
+        this.setData({ night: r });
+        if (r.history && r.history.length >= (this.data.seerLog || []).length) this._setSeerLog(r.history);
       }
     } catch (e) {}
     this._fetchingNight = false;
@@ -737,7 +765,27 @@ Page({
     const alive = (this.data.players || []).filter((p) => !p.out && !p.isHost && !p.bot).length;
     const left = alive - (this.data.dayVoted || 0);
     if (left > 0) return wx.showToast({ title: `还有 ${left} 人没投票，等大家投完`, icon: 'none' });
-    this._confirmAct('公布投票结果？得票最高的玩家出局。', 'wolfDayResult', {}, '公布中');
+    // 平票：本地先算出来，让上帝选「重投」还是「无人出局·天黑」（服务端也会挡，回 tie）
+    const tally = this.data.dayTally || {};
+    const max = Math.max(0, ...Object.values(tally));
+    const tiedIds = Object.keys(tally).filter((id) => tally[id] === max);
+    const aliveCnt = (this.data.players || []).filter((p) => !p.out && !p.isHost).length;
+    if (max > 0 && tiedIds.length > 1 && aliveCnt === 2) {   // 只剩 2 人：重投也是平票，直接无人出局
+      return this._confirmAct('只剩 2 人，互投平票，重投也一样。无人出局，直接天黑？', 'wolfDayResult', { noOut: true }, '入夜中');
+    }
+    if (max > 0 && tiedIds.length > 1) return this._tieChoice(tiedIds.map((id) => ((this.data.players || []).find((p) => p.openid === id) || {}).nick || '?'), max);
+    this._confirmAct('公布投票结果？得票最高的玩家出局。', 'wolfDayResult', {}, '公布中', null, (r) => r.tie && this._tieChoice(r.tied || [], 0));
+  },
+  _tieChoice(nicks, votes) {
+    wx.showModal({
+      title: '平票了',
+      content: `${nicks.join('、')}${votes ? ' 各 ' + votes + ' 票' : ' 平票'}。\n可以让平票的人再发言一轮、大家改票后重新公布；也可以无人出局，直接天黑。`,
+      confirmText: '无人出局', cancelText: '重投',
+      success: (m) => {
+        if (m.confirm) this._doAct('wolfDayResult', { noOut: true }, '入夜中');
+        else wx.showToast({ title: '请平票的人再发言，大家可以改票', icon: 'none' });
+      },
+    });
   },
   // 上帝：公布结果、遗言说完 → 宣布天黑
   wolfDusk() {
@@ -808,15 +856,22 @@ Page({
     this.setData({ starting: true });
     let res;
     try {
-      res = await app.runOnce('wolfStart', () => app.callGame({ action: 'start', roomId: this.data.roomId }), '发身份中');
+      res = await app.runOnce('wolfStart', async () => {
+        const x = await app.callGame({ action: 'start', roomId: this.data.roomId });
+        // 开局成功就顺手拉新房间：不然要干等下一次轮询（等待阶段 3 秒）才切页面；loading 一直留到新界面画好
+        if (x && x.result && x.result.ok) x.room = await app.getRoom(this.data.roomId).catch(() => null);
+        return x;
+      }, '发身份中', true);
     } catch (e) {
       this.setData({ starting: false });
       return wx.showToast({ title: '网络异常，请重试', icon: 'none' });
     }
     this.setData({ starting: false });
     const r = res && res.result;
-    if (r && !r.ok) return wx.showToast({ title: r.msg || '开始失败', icon: 'none' });
+    if (r && !r.ok) { wx.hideLoading(); return wx.showToast({ title: r.msg || '开始失败', icon: 'none' }); }
     app.track('game_start', { game: 'wolf', players: (this.data.players || []).length });
+    if (res && res.room) this._render(res.room); else this._refresh();   // 不干等轮询，直接进入游戏界面
+    this.setData({}, () => wx.hideLoading());   // 游戏界面画好再关 loading
   },
 
   // ── 身份卡弹框（FLIP 动画，同卧底词卡）──
@@ -864,15 +919,19 @@ Page({
 
   // ── 点头像：按当前阶段/角色分发 ──
 
-  async _confirmAct(content, action, extra, loading, after) {
+  async _confirmAct(content, action, extra, loading, after, onFail) {
     const ok = await new Promise((res) => {
       wx.showModal({ title: '确认', content, success: (r) => res(r.confirm) });
     });
     if (!ok) return;
+    this._doAct(action, extra, loading, after, onFail);
+  },
+  // onFail(r)：业务失败时自己处理（返回真值就不再弹默认提示），比如平票转「重投 / 无人出局」
+  async _doAct(action, extra, loading, after, onFail) {
     try {
       const res = await app.runOnce('wolfAct', () => app.callGame({ action, roomId: this.data.roomId, ...extra }), loading || '');
       const r = res && res.result;
-      if (r && !r.ok) return wx.showToast({ title: r.msg || '操作失败', icon: 'none' });
+      if (r && !r.ok) { if (onFail && onFail(r)) return; return wx.showToast({ title: r.msg || '操作失败', icon: 'none' }); }
       if (after) after();
       this._refresh();
       if (this.data.status === 'night') this._fetchNight();
@@ -892,8 +951,8 @@ Page({
       if (!r || !r.ok) return wx.showToast({ title: (r && r.msg) || '查验失败', icon: 'none' });
       const log = (this.data.seerLog || []).slice();
       if (!log.some((x) => x.round === this.data.round && x.nick === d.nick)) {
-        log.push({ round: this.data.round, nick: d.nick, isWolf: r.isWolf });
-        this.setData({ seerLog: log });
+        log.push({ round: this.data.round, id: d.openid, nick: d.nick, isWolf: r.isWolf });
+        this._setSeerLog(log);
       }
       wx.showModal({ title: '查验结果', content: `${d.nick} 是${r.isWolf ? '狼人 🐺' : '好人 🙂'}`, showCancel: false });
       this._refresh();

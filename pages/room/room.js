@@ -161,14 +161,22 @@ Page({
     this.setData({ starting: true });
     let res;
     try {
-      res = await app.runOnce('start', () => app.callGame({ action: 'start', roomId: this.data.roomId }), '开始中');
+      res = await app.runOnce('start', async () => {
+        const x = await app.callGame({ action: 'start', roomId: this.data.roomId });
+        // 开局成功就顺手拉新房间：不然要干等下一次轮询（等待阶段 3 秒）才切页面；loading 一直留到新界面画好
+        if (x && x.result && x.result.ok) x.room = await app.getRoom(this.data.roomId).catch(() => null);
+        return x;
+      }, '开始中', true);
     } catch (e) {
       this.setData({ starting: false });
       return wx.showToast({ title: '网络异常，请重试', icon: 'none' });
     }
     this.setData({ starting: false });
-    if (res && res.result && !res.result.ok) return wx.showToast({ title: res.result.msg || '开始失败', icon: 'none' });
+    if (res && res.result && !res.result.ok) { wx.hideLoading(); return wx.showToast({ title: res.result.msg || '开始失败', icon: 'none' }); }
     app.track('game_start', { game: 'jbs', players: this.data.realCount });
+    // 跳进游戏页：loading 不关，游戏页 onLoad 自己的「加载中」接上，加载完由它关
+    if (res && res.room && res.room.status !== 'waiting') this.renderRoom(res.room);
+    else wx.hideLoading();
   },
 
 

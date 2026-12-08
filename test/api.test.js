@@ -299,6 +299,15 @@ async function wolfRoom() {
   assert.ok(!(await call({ action: 'wolfNightAct', act: '乱填', roomId: c.roomId }, P[0])).ok, '无效 act 应被拒');
   assert.ok(!(await call({ action: 'wolfNightAct', act: 'kill', roomId: c.roomId, target: 'x' }, P[0])).ok, '无效目标应被拒');
   await playNight('第一夜');
+  // 验人记录只给预言家：白天重进也拿得到（投票打标用），别人绝不能拿到
+  for (const id of P) {
+    const r = ok(await call({ action: 'wolfRole', roomId: c.roomId }, id), `wolfRole 白天 ${id}`);
+    if (roleOf(id) === 'seer') {
+      assert.ok(Array.isArray(r.history) && r.history.length === 1 && r.history[0].id && typeof r.history[0].isWolf === 'boolean', '❌ 预言家白天拿不到验人记录');
+    } else {
+      assert.strictEqual(r.history, undefined, `❌ ${roleOf(id)} 拿到了验人记录`);
+    }
+  }
   assert.strictEqual(db._store.rooms[c.roomId].status, 'day', '应该天亮了');
 
   // 白天① 全员投票 → wolfDusk 天黑

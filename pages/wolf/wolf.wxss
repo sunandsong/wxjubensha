@@ -525,12 +525,17 @@
 .witch-row { display: flex; gap: 20rpx; margin-top: 20rpx; }
 .witch-row .witch-btn { flex: 1; width: auto !important; margin-top: 0; }
 .vt-killed { background: #6b2a36; }
+.vt-good { background: #2f6b4a; color: #e6fff0; }
 .vt-item.vt-dim { opacity: 0.55; }
 .seer-log { margin-top: 10rpx; padding: 10rpx 16rpx; border-radius: 12rpx; background: rgba(0,0,0,0.18); }
 .gone-tip { margin-top: 24rpx; font-size: 24rpx; }
 .day-wait { margin-top: 1.4vh; padding: 22rpx 0; border-radius: 16rpx; text-align: center; font-size: 28rpx; font-weight: 800;
   color: #ffce54; background: rgba(255,206,84,0.12); border: 1rpx solid rgba(255,206,84,0.55); animation: dwPulse 2s ease-in-out infinite; }
 @keyframes dwPulse { 0%, 100% { box-shadow: 0 0 0 rgba(255,206,84,0); } 50% { box-shadow: 0 0 26rpx rgba(255,206,84,0.35); } }
+.out-tip { margin-top: 1.4vh; padding: 22rpx 0; border-radius: 16rpx; text-align: center; font-size: 28rpx; font-weight: 800;
+  color: #c9c2dc; background: rgba(150,140,180,0.14); border: 1rpx solid rgba(170,160,200,0.45); }
+.out-tip .will-sub { color: #a9a2bf; }
+.will-sub { margin: 10rpx 28rpx 0; font-size: 24rpx; font-weight: 500; line-height: 1.6; color: #ffe2a8; }
 .vote-banner { margin: -8rpx 0 16rpx; padding: 12rpx 0; border-radius: 12rpx; text-align: center; font-size: 26rpx; font-weight: 800;
   color: #fff; background: linear-gradient(90deg, #ff7a45, #ffb347); animation: vbPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); }
 .hb-will { color: #ffcf8a; font-weight: 600; }

@@ -177,6 +177,20 @@ const WOLF_NAMES = { wolf: '狼人', seer: '预言家', witch: '女巫', village
 // 存活玩家（上帝、旁观不算）。纯函数，提到模块作用域——leave 分支在 handler 前段也要用
 // 卧底局真正上桌的人：主持人、旁观者都不算
 const spyPlayersOf = (room) => (room.players || []).filter((p) => !p.spectator && p.openid !== room.hostOpenid);
+// 胜负：狼全死 → 好人胜；好人全死 → 狼人胜；
+// 狼数 ≥ 好人数 → 好人白天投不过、晚上还要挨刀，已经输定 → 狼人胜。
+//   例外：活着的女巫（真人）手里还有毒药，还能翻盘，继续打。
+// 活着的狼全是机器人 → 好人胜：机器人不刀人，局推不下去（和中途退出那条规则一致）
+function wolfWinner(alive, roles, potions) {
+  const wolves = alive.filter((p) => roles[p.openid] === 'wolf');
+  if (!wolves.length) return 'good';
+  if (wolves.length === alive.length) return 'wolf';
+  if (wolves.every((p) => p.bot)) return 'good';
+  const goods = alive.length - wolves.length;
+  const witchCanPoison = !!(potions && potions.poison) && alive.some((p) => roles[p.openid] === 'witch' && !p.bot);
+  if (wolves.length >= goods && !witchCanPoison) return 'wolf';
+  return null;
+}
 const wolfAliveOf = (room) => (room.players || []).filter((p) => !p.out && !p.spectator && p.openid !== room.hostOpenid);
 const wolfRevealData = (sec, players, winner) => ({
   winner,
@@ -186,6 +200,8 @@ const wolfRevealData = (sec, players, winner) => ({
     roleName: WOLF_NAMES[sec.roles[p.openid]] || '平民',
   })),
 });
+
+exports._wolfWinner = wolfWinner;   // 给测试用
 
 exports.handle = async (event, realOpenid) => {
   // 测试用：客户端传 uid 可模拟不同玩家身份；只认 test- 开头的，防止冒充真实玩家
@@ -634,12 +650,18 @@ exports.handle = async (event, realOpenid) => {
       if (night.wolfKill !== undefined) return true;
       return !wolfActing(room).some((p) => sec.roles[p.openid] === 'wolf');
     };
+    // 女巫今晚没有能用的药：毒药用完，且解药用完或今晚空刀 → 不用她点「不用药」，直接算行动完。
+    // 只在狼人定刀后才有意义（定刀前不知道有没有人被刀），调用处都和 wolfKillSettled 一起判
+    const witchNoMove = (sec) => {
+      const pt = sec.potions || { save: true, poison: true };
+      return !pt.poison && !(pt.save && (sec.night || {}).wolfKill);
+    };
     const wolfNightComplete = (room, sec) => {
       const night = sec.night || {};
       const acting = wolfActing(room);
       const seerAlive = acting.some((p) => sec.roles[p.openid] === 'seer');
       const witchAlive = acting.some((p) => sec.roles[p.openid] === 'witch');
-      return wolfKillSettled(room, sec) && (night.seerDone || !seerAlive) && (night.witchDone || !witchAlive);
+      return wolfKillSettled(room, sec) && (night.seerDone || !seerAlive) && (night.witchDone || !witchAlive || witchNoMove(sec));
     };
     // 天亮结算：救/毒/刀 → 死讯 → 判胜负或进入白天（条件更新保证只结算一次）
     const wolfSettleNight = async (roomId, room, sec) => {
@@ -652,7 +674,6 @@ exports.handle = async (event, realOpenid) => {
       const players = (room.players || []).map((p) => (deaths.indexOf(p.openid) >= 0 ? { ...p, out: true, deadRole: sec.roles[p.openid] || 'villager' } : p));
       const deadNicks = players.filter((p) => deaths.indexOf(p.openid) >= 0).map((p) => p.nick);
       const alive = wolfAliveOf({ ...room, players });
-      const wolvesAlive = alive.filter((p) => sec.roles[p.openid] === 'wolf').length;
       const nk = (id) => { const x = (room.players || []).find((q) => q.openid === id); return x ? x.nick : ''; };
       const seerCk = (sec.checks || []).filter((c) => c.round === room.round)[0];
       // 公开给所有玩家：谁被刀 / 谁被救 / 谁被毒 / 预言家验没验（不公开验了谁、结果）
@@ -673,8 +694,8 @@ exports.handle = async (event, realOpenid) => {
         deaths: deadNicks,
       }) } }).catch(() => {});
       let data;
-      if (wolvesAlive === 0) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'good') };
-      else if (wolvesAlive * 2 >= alive.length) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'wolf') };
+      const winner = wolfWinner(alive, sec.roles, sec.potions);
+      if (winner) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, winner) };
       else data = { players, status: 'day', announce, dayBallots: _.set({}), dayVoting: false, dayDone: false, dayOut: _.remove() };   // 天亮先轮流发言，上帝开启投票后才能投
       data.publicLog = _.push(announce);   // 公开记录：每轮只记全场都该知道的（倒牌/放逐），玩家在房间里随时翻
       data.nightVer = _.inc(1);
@@ -716,7 +737,8 @@ exports.handle = async (event, realOpenid) => {
           seerDone: !!night.seerDone || !seerAlive,
           seerTarget: myCheck ? nickOf(myCheck.target) : '',
           seerIsWolf: myCheck ? !!myCheck.isWolf : null,
-          witchDone: !!night.witchDone || !witchAlive,
+          witchDone: !!night.witchDone || !witchAlive || (night.wolfKill !== undefined && witchNoMove(sec)),
+          witchNoMove: !night.witchDone && night.wolfKill !== undefined && witchNoMove(sec),
           saved: night.witchSave && night.wolfKill ? nickOf(night.wolfKill) : '',
           poison: night.witchPoison ? nickOf(night.witchPoison) : '',
         },
@@ -737,7 +759,13 @@ exports.handle = async (event, realOpenid) => {
         ? (room.players || []).filter((p) => sec.roles[p.openid] === 'wolf' && p.openid !== OPENID)
         : [];
       // mateIds：前端给「刀队友」做提示用（只发给狼人自己）
-      return { ok: true, role, mates: matePs.map((p) => p.nick), mateIds: matePs.map((p) => p.openid) };
+      const out = { ok: true, role, mates: matePs.map((p) => p.nick), mateIds: matePs.map((p) => p.openid) };
+      // 预言家：带上验人记录。白天重进小程序也拿得到（wolfNightState 只在夜里给），投票时标注验过的人
+      if (role === 'seer') {
+        const nickOf = (id) => { const p = (room.players || []).find((x) => x.openid === id); return p ? p.nick : ''; };
+        out.history = (sec.checks || []).map((c) => ({ round: c.round, id: c.target, nick: nickOf(c.target), isWolf: c.isWolf }));
+      }
+      return out;
     }
 
     // ── 狼人杀：夜晚状态（只回自己角色可见的信息）──
@@ -760,7 +788,7 @@ exports.handle = async (event, realOpenid) => {
         wolf: wolfKillSettled(room, sec),
         // 预言家/女巫死了：跟着狼人一起打勾，免得一开夜就「已行动」暴露谁死了
         seer: !!night.seerDone || (!acting.some((p) => sec.roles[p.openid] === 'seer') && wolfKillSettled(room, sec)),
-        witch: !!night.witchDone || (!acting.some((p) => sec.roles[p.openid] === 'witch') && wolfKillSettled(room, sec)),
+        witch: !!night.witchDone || ((!acting.some((p) => sec.roles[p.openid] === 'witch') || witchNoMove(sec)) && wolfKillSettled(room, sec)),
       };
       const base = { ok: true, phase: 'night', role, meOut, progress };
       if (meOut) return base;
@@ -778,13 +806,14 @@ exports.handle = async (event, realOpenid) => {
         return { ...base, myVote: (night.wolfVotes || {})[OPENID] || '', votes, wolfCount: aliveWolves.length, allVoted, voteSig, lead, done: wolvesDone, kill: wolvesDone && night.wolfKill ? nickOf(night.wolfKill) : '' };
       }
       if (role === 'seer') {
-        const history = (sec.checks || []).map((c) => ({ round: c.round, nick: nickOf(c.target), isWolf: c.isWolf }));
+        const history = (sec.checks || []).map((c) => ({ round: c.round, id: c.target, nick: nickOf(c.target), isWolf: c.isWolf }));
         return { ...base, done: !!night.seerDone, history };
       }
       if (role === 'witch') {
         if (!wolvesDone) return { ...base, unlocked: false, done: false };
         return {
-          ...base, unlocked: true, done: !!night.witchDone,
+          ...base, unlocked: true, done: !!night.witchDone || witchNoMove(sec),
+          noMove: !night.witchDone && witchNoMove(sec),   // 没药可用，系统替她跳过
           killId: night.wolfKill || '', killNick: night.wolfKill ? nickOf(night.wolfKill) : '',
           canSave: !!(sec.potions && sec.potions.save) && !!night.wolfKill,
           canPoison: !!(sec.potions && sec.potions.poison),
@@ -898,7 +927,7 @@ exports.handle = async (event, realOpenid) => {
         const pend = [];
         if (!wolfKillSettled(room, sec)) pend.push('狼人');
         if (seerAlive && !night.seerDone) pend.push('预言家');
-        if (witchAlive && !night.witchDone) pend.push('女巫');
+        if (witchAlive && !night.witchDone && !witchNoMove(sec)) pend.push('女巫');
         return { ok: false, msg: `还有 ${pend.join('、')} 没行动完，无法天亮` };
       }
       await wolfSettleNight(event.roomId, room, sec);
@@ -919,15 +948,14 @@ exports.handle = async (event, realOpenid) => {
       if (!sec) return { ok: false, msg: '本局数据异常' };
       const players = (room.players || []).map((p) => (p.openid === event.target ? { ...p, out: true, deadRole: sec.roles[p.openid] || 'villager' } : p));
       const alive = wolfAliveOf({ ...room, players });
-      const wolvesAlive = alive.filter((p) => sec.roles[p.openid] === 'wolf').length;
       const announce = {
         type: 'out', round: room.round, nick: t.nick,
         roleName: WOLF_NAMES[sec.roles[event.target]] || '平民',
       };
       await secrets.doc(event.roomId).update({ data: { history: _.push({ round: room.round, type: 'day', out: t.nick, role: WOLF_NAMES[sec.roles[event.target]] || '平民' }) } }).catch(() => {});
       let data;
-      if (wolvesAlive === 0) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'good') };
-      else if (wolvesAlive * 2 >= alive.length) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'wolf') };
+      const winner = wolfWinner(alive, sec.roles, sec.potions);
+      if (winner) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, winner) };
       else if (event.stay) {
         // 新流程：先公布、留在白天（被放逐的人发表遗言），上帝再点「宣布天黑」
         data = { players, dayDone: true, dayVoting: false, dayOut: announce };
@@ -1003,18 +1031,36 @@ exports.handle = async (event, realOpenid) => {
       if (!ids.length) return { ok: false, msg: '还没有人投票，等大家投完' };
       let max = 0; ids.forEach((tid) => { if (cnt[tid] > max) max = cnt[tid]; });
       const top = ids.filter((tid) => cnt[tid] === max);
-      if (top.length > 1) return { ok: false, msg: '平票了，请让大家重投，或点头像手动指定出局' };
+      if (top.length > 1) {
+        // 平票：上帝选「重投」（让平票的人再发言、大家改票）或「无人出局」直接天黑（event.noOut）。
+        // 只剩一狼一好人时互投永远平票，没有这条出口就只能靠上帝点头像替他们定输赢
+        const nickOf = (id) => ((room.players || []).find((p) => p.openid === id) || {}).nick || '';
+        const tied = top.map(nickOf);
+        // 只剩 2 人：互投必然平票，重投没意义 → 不问上帝，直接无人出局（老版本页面也就不会卡住）
+        const onlyTwo = wolfAliveOf(room).length === 2;
+        if (!event.noOut && !onlyTwo) return { ok: false, tie: true, tied, msg: '平票了，请让大家重投，或点头像手动指定出局' };   // 这句只有老版本页面会弹（新版自己弹「重投 / 无人出局」），保持老文案
+        // nick 填成「无人（平票）」：老版本页面把它当放逐公告显示，也读得通
+        const announce = { type: 'tie', round: room.round, nick: '无人（平票）', tied };
+        await secrets.doc(event.roomId).update({ data: {
+          night: _.set({ wolfVotes: {} }),
+          history: _.push({ round: room.round, type: 'day', out: '无人（平票）', role: '' }),
+        } });
+        await rooms.where({ _id: event.roomId, status: 'day', round: room.round }).update({ data: {
+          status: 'night', round: room.round + 1, announce, dayOut: _.remove(), dayDone: false,
+          dayBallots: _.set({}), dayVoting: false, nightVer: _.inc(1), publicLog: _.push(announce),
+        } });
+        return { ok: true, tie: true };
+      }
       const outId = top[0];
       const t = (room.players || []).find((p) => p.openid === outId);
       if (!t || t.out) return { ok: false, msg: '票选目标无效' };
       const players = (room.players || []).map((p) => (p.openid === outId ? { ...p, out: true, deadRole: sec.roles[p.openid] || 'villager' } : p));
       const alive = wolfAliveOf({ ...room, players });
-      const wolvesAlive = alive.filter((p) => sec.roles[p.openid] === 'wolf').length;
       const announce = { type: 'out', round: room.round, nick: t.nick, roleName: WOLF_NAMES[sec.roles[outId]] || '平民' };
       await secrets.doc(event.roomId).update({ data: { history: _.push({ round: room.round, type: 'day', out: t.nick, role: WOLF_NAMES[sec.roles[outId]] || '平民' }) } }).catch(() => {});
       let data;
-      if (wolvesAlive === 0) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'good') };
-      else if (wolvesAlive * 2 >= alive.length) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, 'wolf') };
+      const winner = wolfWinner(alive, sec.roles, sec.potions);
+      if (winner) data = { players, status: 'finished', announce, reveal: wolfRevealData(sec, players, winner) };
       else if (action === 'wolfDayResult') {
         data = { players, dayDone: true, dayVoting: false, dayOut: announce };   // 留在白天：放逐动画 + 遗言
       } else {

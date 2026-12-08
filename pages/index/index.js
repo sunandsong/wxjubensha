@@ -13,12 +13,19 @@ const HOME_SHARE_TITLES = [
 ];
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
+// 人数：剧本里的 min/maxPlayers 只算角色，主持人（房主）不拿角色但也要一个人 → 显示时 +1。
+// 最少=最多时只写一个数（「4人」，不是像比分的「3-3人」）
+const playersText = (s) => {
+  const lo = s.minPlayers + 1, hi = s.maxPlayers + 1;
+  return `${lo === hi ? lo : lo + '-' + hi}人（含主持）`;
+};
+
 // 剧本 → 首页卡片数据；coverFid 留住原始 https 链接，作为本地缓存的 key
 const toCard = (s) => ({
   id: s.id, title: s.title, subtitle: s.subtitle, tag: s.tag,
   cover: { ...(s.cover || {}) },
   coverFid: (s.cover && s.cover.image) || '',
-  players: `${s.minPlayers}-${s.maxPlayers}人`, duration: s.duration,
+  players: playersText(s), duration: s.duration,
   cat: (s.tag || '').split('·')[0].trim() || '其他',
 });
 
@@ -231,7 +238,7 @@ Page({
       showDetail: true,
       detail: {
         id: s.id, title: s.title, subtitle: s.subtitle, tag: s.tag, cover,
-        players: `${s.minPlayers}-${s.maxPlayers}人`, duration: s.duration,
+        players: playersText(s), duration: s.duration,
         intro: s.intro || '',
         worldview: s.worldview || '',
         victim: s.victim && s.victim.name ? s.victim.name : '',
